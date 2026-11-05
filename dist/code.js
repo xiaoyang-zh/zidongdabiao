@@ -39,6 +39,51 @@
     if (typeof val !== "number" || isNaN(val)) return 0;
     return Math.round(val * 10) / 10;
   }
+  function safeToString(val) {
+    if (val === null || val === void 0) return "";
+    if (typeof val === "symbol") return "mixed";
+    if (typeof val === "number") return String(roundNum(val));
+    if (typeof val === "string") return val;
+    try {
+      return String(val);
+    } catch (_err) {
+      return "mixed";
+    }
+  }
+  function getSafeComponentLinkKey(node, inheritedComponentRootKey, pathInComponent) {
+    if (typeof node.id === "string" && node.id.includes(";")) {
+      const sourceSubId = node.id.split(";").slice(1).join(";");
+      return {
+        currentCompKey: inheritedComponentRootKey || "INST_SUB",
+        currentPath: pathInComponent,
+        linkKey: `COMP_SUB::${sourceSubId}`
+      };
+    }
+    let currentCompKey = inheritedComponentRootKey;
+    let currentPath = pathInComponent;
+    if (!currentCompKey) {
+      if (node.type === "COMPONENT") {
+        currentCompKey = `COMP:${node.id}`;
+        currentPath = "ROOT";
+      } else if (node.type === "INSTANCE") {
+        let mainId = "";
+        try {
+          if (node.mainComponent && typeof node.mainComponent.id === "string") {
+            mainId = node.mainComponent.id;
+          }
+        } catch (_err) {
+          mainId = "";
+        }
+        currentCompKey = mainId ? `COMP:${mainId}` : `INST_NAME:${node.name || "instance"}`;
+        currentPath = "ROOT";
+      }
+    }
+    return {
+      currentCompKey,
+      currentPath,
+      linkKey: currentCompKey ? `${currentCompKey}::${currentPath}` : void 0
+    };
+  }
   function summarizePaints(paints) {
     if (!Array.isArray(paints)) return "mixed";
     const visiblePaints = paints.filter((p) => p && p.visible !== false);
@@ -78,12 +123,13 @@
     return screens;
   }
   function buildScreenSnapshot(screenNode) {
-    var _a, _b, _c, _d, _e, _f, _g, _h;
+    var _a, _b, _c, _d;
     const elements = {};
     const rootIsAutoLayout = Boolean(
       screenNode.layoutMode && screenNode.layoutMode !== "NONE"
     );
-    const rootComponentKey = screenNode.type === "COMPONENT" ? `COMP:${screenNode.id}` : screenNode.type === "INSTANCE" && ((_a = screenNode.mainComponent) == null ? void 0 : _a.id) ? `COMP:${screenNode.mainComponent.id}` : "";
+    const rootCompInfo = getSafeComponentLinkKey(screenNode, "", "");
+    const rootComponentKey = rootCompInfo.currentCompKey;
     elements[screenNode.id] = {
       id: screenNode.id,
       name: screenNode.name || "\u672A\u547D\u540D\u753B\u677F",
@@ -97,9 +143,9 @@
       relY: 0,
       fillsSummary: summarizePaints(screenNode.fills),
       strokesSummary: summarizePaints(screenNode.strokes),
-      cornerRadiusSummary: typeof screenNode.cornerRadius === "number" ? String(roundNum(screenNode.cornerRadius)) : String((_b = screenNode.cornerRadius) != null ? _b : ""),
+      cornerRadiusSummary: safeToString(screenNode.cornerRadius),
       opacity: typeof screenNode.opacity === "number" ? roundNum(screenNode.opacity) : 1,
-      componentLinkKey: rootComponentKey ? `${rootComponentKey}::ROOT` : void 0
+      componentLinkKey: rootCompInfo.linkKey
     };
     const stack = [];
     if (Array.isArray(screenNode.children)) {
@@ -115,22 +161,38 @@
     while (stack.length > 0) {
       const { node, parent, componentRootKey, pathInComponent } = stack.pop();
       if (!node || !node.id || node.visible === false) continue;
-      const parentIsAutoLayout = Boolean(parent.layoutMode && parent.layoutMode !== "NONE");
-      const isAutoLayout = Boolean(node.layoutMode && node.layoutMode !== "NONE");
-      let currentCompKey = componentRootKey;
-      let currentPath = pathInComponent;
-      if (!currentCompKey) {
-        if (node.type === "COMPONENT") {
-          currentCompKey = `COMP:${node.id}`;
-          currentPath = "ROOT";
-        } else if (node.type === "INSTANCE") {
-          const mainId = ((_c = node.mainComponent) == null ? void 0 : _c.id) || (typeof node.getMainComponentId === "function" ? node.getMainComponentId() : "") || `INST_NAME:${node.name}`;
-          currentCompKey = `COMP:${mainId}`;
-          currentPath = "ROOT";
-        }
+      let parentIsAutoLayout = false;
+      let isAutoLayout = false;
+      try {
+        parentIsAutoLayout = Boolean(parent.layoutMode && parent.layoutMode !== "NONE");
+        isAutoLayout = Boolean(node.layoutMode && node.layoutMode !== "NONE");
+      } catch (_err) {
       }
-      const relX = parent.type === "GROUP" && typeof parent.x === "number" ? roundNum(((_d = node.x) != null ? _d : 0) - parent.x) : roundNum((_e = node.x) != null ? _e : 0);
-      const relY = parent.type === "GROUP" && typeof parent.y === "number" ? roundNum(((_f = node.y) != null ? _f : 0) - parent.y) : roundNum((_g = node.y) != null ? _g : 0);
+      const compInfo = getSafeComponentLinkKey(node, componentRootKey, pathInComponent);
+      const currentCompKey = compInfo.currentCompKey;
+      const currentPath = compInfo.currentPath;
+      const relX = parent.type === "GROUP" && typeof parent.x === "number" ? roundNum(((_a = node.x) != null ? _a : 0) - parent.x) : roundNum((_b = node.x) != null ? _b : 0);
+      const relY = parent.type === "GROUP" && typeof parent.y === "number" ? roundNum(((_c = node.y) != null ? _c : 0) - parent.y) : roundNum((_d = node.y) != null ? _d : 0);
+      let fillsSummary = "none";
+      let strokesSummary = "none";
+      let cornerRadiusSummary = "";
+      let opacityVal = 1;
+      try {
+        fillsSummary = summarizePaints(node.fills);
+      } catch (_e) {
+      }
+      try {
+        strokesSummary = summarizePaints(node.strokes);
+      } catch (_e) {
+      }
+      try {
+        cornerRadiusSummary = safeToString(node.cornerRadius);
+      } catch (_e) {
+      }
+      try {
+        opacityVal = typeof node.opacity === "number" ? roundNum(node.opacity) : 1;
+      } catch (_e) {
+      }
       const snap = {
         id: node.id,
         name: node.name || node.type,
@@ -142,20 +204,23 @@
         height: roundNum(node.height),
         relX,
         relY,
-        fillsSummary: summarizePaints(node.fills),
-        strokesSummary: summarizePaints(node.strokes),
-        cornerRadiusSummary: typeof node.cornerRadius === "number" ? String(roundNum(node.cornerRadius)) : String((_h = node.cornerRadius) != null ? _h : ""),
-        opacity: typeof node.opacity === "number" ? roundNum(node.opacity) : 1,
-        componentLinkKey: currentCompKey ? `${currentCompKey}::${currentPath}` : void 0
+        fillsSummary,
+        strokesSummary,
+        cornerRadiusSummary,
+        opacity: opacityVal,
+        componentLinkKey: compInfo.linkKey
       };
       if (node.type === "TEXT") {
-        snap.characters = typeof node.characters === "string" ? node.characters : "";
-        if (typeof node.fontSize === "number") {
-          snap.fontSize = roundNum(node.fontSize);
-        }
-        if (node.fontName && typeof node.fontName === "object" && "family" in node.fontName) {
-          snap.fontFamily = node.fontName.family;
-          snap.fontStyle = node.fontName.style;
+        try {
+          snap.characters = typeof node.characters === "string" ? node.characters : "";
+          if (typeof node.fontSize === "number") {
+            snap.fontSize = roundNum(node.fontSize);
+          }
+          if (node.fontName && typeof node.fontName === "object" && "family" in node.fontName) {
+            snap.fontFamily = node.fontName.family;
+            snap.fontStyle = node.fontName.style;
+          }
+        } catch (_e) {
         }
       }
       elements[node.id] = snap;
@@ -459,6 +524,18 @@
   }
   function loadScreenBaseline(screenNode) {
     try {
+      const chunkCountStr = screenNode.getPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`);
+      if (chunkCountStr) {
+        const count = parseInt(chunkCountStr, 10);
+        if (count > 0) {
+          let fullJson = "";
+          for (let i = 0; i < count; i++) {
+            fullJson += screenNode.getPluginData(`${BASELINE_PLUGIN_DATA_KEY}_${i}`);
+          }
+          const parsed = JSON.parse(fullJson);
+          if (parsed && parsed.elements) return parsed;
+        }
+      }
       const raw = screenNode.getPluginData(BASELINE_PLUGIN_DATA_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -472,7 +549,22 @@
   }
   function saveScreenBaseline(screenNode, baseline) {
     try {
-      screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, JSON.stringify(baseline));
+      const json = JSON.stringify(baseline);
+      const CHUNK_SIZE = 65e3;
+      if (json.length <= CHUNK_SIZE) {
+        screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, json);
+        screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, "");
+      } else {
+        const totalChunks = Math.ceil(json.length / CHUNK_SIZE);
+        screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, "");
+        screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, String(totalChunks));
+        for (let i = 0; i < totalChunks; i++) {
+          screenNode.setPluginData(
+            `${BASELINE_PLUGIN_DATA_KEY}_${i}`,
+            json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+          );
+        }
+      }
     } catch (_err) {
     }
   }
@@ -552,19 +644,23 @@
       const screens = collectTopLevelScreens(page);
       const allDiffs = [];
       for (let i = 0; i < screens.length; i++) {
-        const screen = screens[i];
-        const currentSnapshot = buildScreenSnapshot(screen);
-        const existingBaseline = loadScreenBaseline(screen);
-        if (!existingBaseline) {
-          saveScreenBaseline(screen, currentSnapshot);
+        try {
+          const screen = screens[i];
+          const currentSnapshot = buildScreenSnapshot(screen);
+          const existingBaseline = loadScreenBaseline(screen);
+          if (!existingBaseline) {
+            saveScreenBaseline(screen, currentSnapshot);
+            continue;
+          }
+          const { validDiffs, silentMergeUpdatedBaseline, hasSilentMerge } = compareScreenWithBaseline(existingBaseline, currentSnapshot);
+          if (hasSilentMerge) {
+            saveScreenBaseline(screen, silentMergeUpdatedBaseline);
+          }
+          for (const d of validDiffs) {
+            allDiffs.push(d);
+          }
+        } catch (_screenErr) {
           continue;
-        }
-        const { validDiffs, silentMergeUpdatedBaseline, hasSilentMerge } = compareScreenWithBaseline(existingBaseline, currentSnapshot);
-        if (hasSilentMerge) {
-          saveScreenBaseline(screen, silentMergeUpdatedBaseline);
-        }
-        for (const d of validDiffs) {
-          allDiffs.push(d);
         }
       }
       state.pendingItems = mergeDiffsIntoPendingItems(allDiffs, state.pendingItems, nowMs);

@@ -120,9 +120,76 @@ export function formatTimestampToMinute(ms: number): string {
   return `${year}-${month}-${day} ${hours}:${minutes}`;
 }
 
-export function roundNum(val: number | undefined): number {
+export function roundNum(val: any): number {
   if (typeof val !== 'number' || isNaN(val)) return 0;
   return Math.round(val * 10) / 10;
+}
+
+/**
+ * 安全将任意属性值转为字符串（防止 Figma 的 Symbol(figma.mixed) 在转字符串时抛出 TypeError）
+ */
+export function safeToString(val: any): string {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'symbol') return 'mixed';
+  if (typeof val === 'number') return String(roundNum(val));
+  if (typeof val === 'string') return val;
+  try {
+    return String(val);
+  } catch (_err) {
+    return 'mixed';
+  }
+}
+
+/**
+ * 安全提取组件联动标识（兼容 dynamic-page 模式，严禁裸调同步 node.mainComponent 导致抛错）
+ * 原理：
+ * 1. 在 Figma 中，任何组件实例（INSTANCE）内部的子节点 ID 格式均为 "I<实例ID>;<源组件节点ID>"，
+ *    不同设计图中的同一个公共组件实例，其内部子节点的 ";<源组件节点ID>" 完全相同！
+ * 2. 对于 INSTANCE 自身，用 try/catch 安全尝试读取或回退到组件名称标识。
+ */
+export function getSafeComponentLinkKey(
+  node: any,
+  inheritedComponentRootKey: string,
+  pathInComponent: string
+): { currentCompKey: string; currentPath: string; linkKey?: string } {
+  // 1. 若节点 ID 原生带有 ";"（Figma 实例内部子节点标准格式），直接提取源组件子路径 ID
+  if (typeof node.id === 'string' && node.id.includes(';')) {
+    const sourceSubId = node.id.split(';').slice(1).join(';');
+    return {
+      currentCompKey: inheritedComponentRootKey || 'INST_SUB',
+      currentPath: pathInComponent,
+      linkKey: `COMP_SUB::${sourceSubId}`,
+    };
+  }
+
+  let currentCompKey = inheritedComponentRootKey;
+  let currentPath = pathInComponent;
+
+  if (!currentCompKey) {
+    if (node.type === 'COMPONENT') {
+      currentCompKey = `COMP:${node.id}`;
+      currentPath = 'ROOT';
+    } else if (node.type === 'INSTANCE') {
+      let mainId = '';
+      try {
+        // 在 dynamic-page 模式下直接访问 node.mainComponent 会抛异常，必须用 try/catch 保护
+        if (node.mainComponent && typeof node.mainComponent.id === 'string') {
+          mainId = node.mainComponent.id;
+        }
+      } catch (_err) {
+        // dynamic-page 模式下回退使用实例名称作为联动键
+        mainId = '';
+      }
+      currentCompKey = mainId ? `COMP:${mainId}` : `INST_NAME:${node.name || 'instance'}`;
+      currentPath = 'ROOT';
+    }
+  }
+
+  return {
+    currentCompKey,
+    currentPath,
+    linkKey: currentCompKey ? `${currentCompKey}::${currentPath}` : undefined,
+  };
 }
 
 /**
@@ -209,12 +276,8 @@ export function buildScreenSnapshot(screenNode: any): ScreenBaselineData {
   const rootIsAutoLayout = Boolean(
     screenNode.layoutMode && screenNode.layoutMode !== 'NONE'
   );
-  const rootComponentKey =
-    screenNode.type === 'COMPONENT'
-      ? `COMP:${screenNode.id}`
-      : screenNode.type === 'INSTANCE' && screenNode.mainComponent?.id
-      ? `COMP:${screenNode.mainComponent.id}`
-      : '';
+  const rootCompInfo = getSafeComponentLinkKey(screenNode, '', '');
+  const rootComponentKey = rootCompInfo.currentCompKey;
 
   // 记录顶层画板自身（relX/relY 固定为 0，忽略画布平移）
   elements[screenNode.id] = {
@@ -230,12 +293,9 @@ export function buildScreenSnapshot(screenNode: any): ScreenBaselineData {
     relY: 0,
     fillsSummary: summarizePaints(screenNode.fills),
     strokesSummary: summarizePaints(screenNode.strokes),
-    cornerRadiusSummary:
-      typeof screenNode.cornerRadius === 'number'
-        ? String(roundNum(screenNode.cornerRadius))
-        : String(screenNode.cornerRadius ?? ''),
+    cornerRadiusSummary: safeToString(screenNode.cornerRadius),
     opacity: typeof screenNode.opacity === 'number' ? roundNum(screenNode.opacity) : 1,
-    componentLinkKey: rootComponentKey ? `${rootComponentKey}::ROOT` : undefined,
+    componentLinkKey: rootCompInfo.linkKey,
   };
 
   const stack: TraversalEntry[] = [];
@@ -254,29 +314,19 @@ export function buildScreenSnapshot(screenNode: any): ScreenBaselineData {
     const { node, parent, componentRootKey, pathInComponent } = stack.pop()!;
     if (!node || !node.id || node.visible === false) continue;
 
-    const parentIsAutoLayout = Boolean(parent.layoutMode && parent.layoutMode !== 'NONE');
-    const isAutoLayout = Boolean(node.layoutMode && node.layoutMode !== 'NONE');
-
-    // 计算公共组件联动标识：
-    // 1. 若节点是 INSTANCE 且关联了 mainComponent，或节点在 I4:xxx (Instance subnode ID) 内部
-    let currentCompKey = componentRootKey;
-    let currentPath = pathInComponent;
-    if (!currentCompKey) {
-      if (node.type === 'COMPONENT') {
-        currentCompKey = `COMP:${node.id}`;
-        currentPath = 'ROOT';
-      } else if (node.type === 'INSTANCE') {
-        const mainId =
-          node.mainComponent?.id ||
-          (typeof node.getMainComponentId === 'function' ? node.getMainComponentId() : '') ||
-          `INST_NAME:${node.name}`;
-        currentCompKey = `COMP:${mainId}`;
-        currentPath = 'ROOT';
-      }
+    let parentIsAutoLayout = false;
+    let isAutoLayout = false;
+    try {
+      parentIsAutoLayout = Boolean(parent.layoutMode && parent.layoutMode !== 'NONE');
+      isAutoLayout = Boolean(node.layoutMode && node.layoutMode !== 'NONE');
+    } catch (_err) {
+      // 忽略不支持 layoutMode 的节点
     }
 
-    // 在 Figma 中，Frame Node 的子元素 node.x / node.y 默认是相对于 Frame 的坐标；
-    // Group 的子元素是相对于容器的坐标，用 (node.x - parent.x) 或 node.x 稳定获取相对偏移
+    const compInfo = getSafeComponentLinkKey(node, componentRootKey, pathInComponent);
+    const currentCompKey = compInfo.currentCompKey;
+    const currentPath = compInfo.currentPath;
+
     const relX =
       parent.type === 'GROUP' && typeof parent.x === 'number'
         ? roundNum((node.x ?? 0) - parent.x)
@@ -285,6 +335,24 @@ export function buildScreenSnapshot(screenNode: any): ScreenBaselineData {
       parent.type === 'GROUP' && typeof parent.y === 'number'
         ? roundNum((node.y ?? 0) - parent.y)
         : roundNum(node.y ?? 0);
+
+    let fillsSummary = 'none';
+    let strokesSummary = 'none';
+    let cornerRadiusSummary = '';
+    let opacityVal = 1;
+
+    try {
+      fillsSummary = summarizePaints(node.fills);
+    } catch (_e) {}
+    try {
+      strokesSummary = summarizePaints(node.strokes);
+    } catch (_e) {}
+    try {
+      cornerRadiusSummary = safeToString(node.cornerRadius);
+    } catch (_e) {}
+    try {
+      opacityVal = typeof node.opacity === 'number' ? roundNum(node.opacity) : 1;
+    } catch (_e) {}
 
     const snap: ElementSnapshot = {
       id: node.id,
@@ -297,24 +365,29 @@ export function buildScreenSnapshot(screenNode: any): ScreenBaselineData {
       height: roundNum(node.height),
       relX,
       relY,
-      fillsSummary: summarizePaints(node.fills),
-      strokesSummary: summarizePaints(node.strokes),
-      cornerRadiusSummary:
-        typeof node.cornerRadius === 'number'
-          ? String(roundNum(node.cornerRadius))
-          : String(node.cornerRadius ?? ''),
-      opacity: typeof node.opacity === 'number' ? roundNum(node.opacity) : 1,
-      componentLinkKey: currentCompKey ? `${currentCompKey}::${currentPath}` : undefined,
+      fillsSummary,
+      strokesSummary,
+      cornerRadiusSummary,
+      opacity: opacityVal,
+      componentLinkKey: compInfo.linkKey,
     };
 
     if (node.type === 'TEXT') {
-      snap.characters = typeof node.characters === 'string' ? node.characters : '';
-      if (typeof node.fontSize === 'number') {
-        snap.fontSize = roundNum(node.fontSize);
-      }
-      if (node.fontName && typeof node.fontName === 'object' && 'family' in node.fontName) {
-        snap.fontFamily = node.fontName.family;
-        snap.fontStyle = node.fontName.style;
+      try {
+        snap.characters = typeof node.characters === 'string' ? node.characters : '';
+        if (typeof node.fontSize === 'number') {
+          snap.fontSize = roundNum(node.fontSize);
+        }
+        if (
+          node.fontName &&
+          typeof node.fontName === 'object' &&
+          'family' in node.fontName
+        ) {
+          snap.fontFamily = node.fontName.family;
+          snap.fontStyle = node.fontName.style;
+        }
+      } catch (_e) {
+        // 忽略混合文本属性读取异常
       }
     }
 

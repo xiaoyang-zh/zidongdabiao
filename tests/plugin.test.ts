@@ -373,4 +373,32 @@ describe('「设计稿改动自动打标」核心测试套件（覆盖10项强�
     expect(res.validDiffs[0].nodeId).toBe('node-500');
     expect(elapsed).toBeLessThan(500);
   });
+
+  it('8. 兼容 Figma dynamic-page 模式（访问 node.mainComponent 抛错）与 Symbol(figma.mixed) 属性不崩溃', () => {
+    const dynamicInstance: any = {
+      id: 'I100:1;200:2',
+      name: '动态页面组件实例',
+      type: 'INSTANCE',
+      visible: true,
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 44,
+      cornerRadius: Symbol('figma.mixed'),
+      fills: Symbol('figma.mixed'),
+      children: [],
+    };
+    // 模拟 Figma dynamic-page 模式下同步读取 mainComponent 抛出异常
+    Object.defineProperty(dynamicInstance, 'mainComponent', {
+      get() {
+        throw new Error('Cannot access mainComponent synchronously in dynamic-page mode');
+      },
+    });
+
+    const screen = createMockScreen({ children: [dynamicInstance] });
+    expect(() => buildScreenSnapshot(screen)).not.toThrow();
+    const snap = buildScreenSnapshot(screen);
+    expect(snap.elements['I100:1;200:2'].cornerRadiusSummary).toBe('mixed');
+    expect(snap.elements['I100:1;200:2'].componentLinkKey).toBe('COMP_SUB::200:2');
+  });
 });

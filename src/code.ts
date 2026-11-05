@@ -62,10 +62,23 @@ function savePageTagState(page: PageNode, state: PageTagState): void {
 }
 
 /**
- * 读取单张设计图画板节点自身的对比基准
+ * 读取单张设计图画板节点自身的对比基准（支持自动合并大容量分片）
  */
 function loadScreenBaseline(screenNode: BaseNode): ScreenBaselineData | null {
   try {
+    const chunkCountStr = screenNode.getPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`);
+    if (chunkCountStr) {
+      const count = parseInt(chunkCountStr, 10);
+      if (count > 0) {
+        let fullJson = '';
+        for (let i = 0; i < count; i++) {
+          fullJson += screenNode.getPluginData(`${BASELINE_PLUGIN_DATA_KEY}_${i}`);
+        }
+        const parsed = JSON.parse(fullJson);
+        if (parsed && parsed.elements) return parsed as ScreenBaselineData;
+      }
+    }
+
     const raw = screenNode.getPluginData(BASELINE_PLUGIN_DATA_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -80,11 +93,26 @@ function loadScreenBaseline(screenNode: BaseNode): ScreenBaselineData | null {
 }
 
 /**
- * 将对比基准分片保存在单张设计图画板节点自身
+ * 将对比基准分片保存在单张设计图画板节点自身（每片 <= 70KB，突破 Figma 单键 100KB 限制）
  */
 function saveScreenBaseline(screenNode: BaseNode, baseline: ScreenBaselineData): void {
   try {
-    screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, JSON.stringify(baseline));
+    const json = JSON.stringify(baseline);
+    const CHUNK_SIZE = 65000;
+    if (json.length <= CHUNK_SIZE) {
+      screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, json);
+      screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, '');
+    } else {
+      const totalChunks = Math.ceil(json.length / CHUNK_SIZE);
+      screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, '');
+      screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, String(totalChunks));
+      for (let i = 0; i < totalChunks; i++) {
+        screenNode.setPluginData(
+          `${BASELINE_PLUGIN_DATA_KEY}_${i}`,
+          json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+        );
+      }
+    }
   } catch (_err) {
     // 忽略写入异常
   }
@@ -202,25 +230,30 @@ async function performAutoSyncAndScan(): Promise<void> {
     const allDiffs: RawElementDiff[] = [];
 
     for (let i = 0; i < screens.length; i++) {
-      const screen = screens[i];
-      const currentSnapshot = buildScreenSnapshot(screen);
-      const existingBaseline = loadScreenBaseline(screen);
+      try {
+        const screen = screens[i];
+        const currentSnapshot = buildScreenSnapshot(screen);
+        const existingBaseline = loadScreenBaseline(screen);
 
-      if (!existingBaseline) {
-        // 首次遇到该设计图，自动建立初始基准快照
-        saveScreenBaseline(screen, currentSnapshot);
+        if (!existingBaseline) {
+          // 首次遇到该设计图，自动建立初始基准快照
+          saveScreenBaseline(screen, currentSnapshot);
+          continue;
+        }
+
+        const { validDiffs, silentMergeUpdatedBaseline, hasSilentMerge } =
+          compareScreenWithBaseline(existingBaseline, currentSnapshot);
+
+        if (hasSilentMerge) {
+          saveScreenBaseline(screen, silentMergeUpdatedBaseline);
+        }
+
+        for (const d of validDiffs) {
+          allDiffs.push(d);
+        }
+      } catch (_screenErr) {
+        // 单张画板若含异常节点，安全跳过该画板，绝不阻断整个页面扫描
         continue;
-      }
-
-      const { validDiffs, silentMergeUpdatedBaseline, hasSilentMerge } =
-        compareScreenWithBaseline(existingBaseline, currentSnapshot);
-
-      if (hasSilentMerge) {
-        saveScreenBaseline(screen, silentMergeUpdatedBaseline);
-      }
-
-      for (const d of validDiffs) {
-        allDiffs.push(d);
       }
     }
 
