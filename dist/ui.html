@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>设计稿改动自动打标</title>
+  <style>
+    :root {
+      --ios-bg: #F2F2F7;
+      --ios-card: #FFFFFF;
+      --ios-glass: rgba(249, 249, 251, 0.85);
+      --ios-blue: #007AFF;
+      --ios-blue-active: #0062CC;
+      --ios-blue-tint: rgba(0, 122, 255, 0.10);
+      --ios-green: #34C759;
+      --ios-orange: #FF9500;
+      --ios-red: #FF3B30;
+      --ios-text-primary: #000000;
+      --ios-text-secondary: rgba(60, 60, 67, 0.60);
+      --ios-text-tertiary: rgba(60, 60, 67, 0.36);
+      --ios-separator: rgba(60, 60, 67, 0.12);
+      --ios-fill-tertiary: rgba(118, 118, 128, 0.12);
+      --ios-radius-card: 14px;
+      --ios-radius-btn: 10px;
+      --ios-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+      background-color: var(--ios-bg);
+      color: var(--ios-text-primary);
+      font-size: 13px;
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* 一、顶部液态毛玻璃导航栏 */
+    .ios-navbar {
+      background: var(--ios-glass);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 0.5px solid var(--ios-separator);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 20;
+      flex-shrink: 0;
+    }
+
+    /* iOS 原生三段式胶囊分段滑块 (Segmented Control) */
+    .ios-segmented {
+      background: var(--ios-fill-tertiary);
+      padding: 2px;
+      border-radius: 9px;
+      display: flex;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .ios-segment-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 5px 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ios-text-primary);
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.22s var(--ios-spring);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .ios-segment-btn.active {
+      background: #FFFFFF;
+      font-weight: 600;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+    }
+
+    .segment-count {
+      font-size: 10.5px;
+      color: var(--ios-text-secondary);
+      font-weight: 600;
+    }
+
+    .ios-segment-btn.active .segment-count {
+      color: var(--ios-blue);
+    }
+
+    /* 右侧常驻小巧浅蓝胶囊按钮「＋ 手动打标」（高度 26px，中等视觉权重） */
+    .ios-btn-tinted {
+      background: var(--ios-blue-tint);
+      color: var(--ios-blue);
+      border: none;
+      border-radius: 999px;
+      height: 26px;
+      padding: 0 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      transition: transform 0.15s var(--ios-spring), background 0.15s;
+    }
+
+    .ios-btn-tinted:hover {
+      background: rgba(0, 122, 255, 0.15);
+    }
+
+    .ios-btn-tinted:active {
+      transform: scale(0.95);
+      background: rgba(0, 122, 255, 0.20);
+    }
+
+    /* 顶部轻提示条 (Toast) */
+    .ios-toast {
+      position: fixed;
+      top: 54px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(28, 28, 30, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #FFFFFF;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s var(--ios-spring);
+      z-index: 150;
+      max-width: 90%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ios-toast.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* 二、中间内容区（浅灰分组底色 #F2F2F7 + 纯白大圆角卡片 #FFFFFF） */
+    .ios-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ios-content::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .ios-content::-webkit-scrollbar-thumb {
+      background: rgba(60, 60, 67, 0.18);
+      border-radius: 3px;
+    }
+
+    /* iOS 圆角分组卡片 (Inset Grouped Card) */
+    .ios-group-card {
+      background: var(--ios-card);
+      border-radius: var(--ios-radius-card);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+      overflow: hidden;
+    }
+
+    /* 极简苹果原生行布局 */
+    .ios-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 13px;
+      position: relative;
+      transition: background-color 0.15s;
+    }
+
+    .ios-row:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: 43px;
+      right: 0;
+      height: 0.5px;
+      background-color: var(--ios-separator);
+    }
+
+    /* 20×20px 苹果圆形回弹对勾框 */
+    .ios-checkbox {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.5px solid #C7C7CC;
+      background: #FFFFFF;
+      cursor: pointer;
+      position: relative;
+      transition: all 0.18s var(--ios-spring);
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .ios-checkbox:hover {
+      border-color: var(--ios-blue);
+    }
+
+    .ios-checkbox:checked {
+      background: var(--ios-blue);
+      border-color: var(--ios-blue);
+      transform: scale(1.02);
+    }
+
+    .ios-checkbox.completed-green:checked {
+      background: var(--ios-green);
+      border-color: var(--ios-green);
+    }
+
+    .ios-checkbox:checked::after {
+      content: "";
+      position: absolute;
+      left: 6px;
+      top: 3px;
+      width: 5px;
+      height: 9px;
+      border: solid #FFFFFF;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    /* 行中间主体：无边框原位改字 + 下方小字（所属页面 · 具体对象名 + YYYY-MM-DD HH:mm） */
+    .ios-row-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .ios-inline-input {
+      width: 100%;
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ios-text-primary);
+      line-height: 1.35;
+      padding: 2px 4px;
+      margin: -2px -4px;
+      border-radius: 6px;
+      outline: none;
+      transition: background-color 0.15s, box-shadow 0.15s;
+    }
+
+    .ios-inline-input:hover {
+      background-color: rgba(118, 118, 128, 0.06);
+    }
+
+    .ios-inline-input:focus {
+      background-color: #FFFFFF;
+      box-shadow: 0 0 0 1.5px var(--ios-blue);
+    }
+
+    .ios-inline-input.completed-text {
+      color: var(--ios-text-secondary);
+      text-decoration: line-through;
+    }
+
+    .ios-meta-line {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--ios-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ios-meta-target {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 210px;
+    }
+
+    .ios-meta-time {
+      color: var(--ios-text-tertiary);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    /* 公共组件多图联动位置切换轻量小胶囊 */
+    .ios-candidate-select {
+      margin-top: 3px;
+      align-self: flex-start;
+      background: var(--ios-fill-tertiary);
+      color: var(--ios-blue);
+      border: none;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      outline: none;
+      max-width: 100%;
+    }
+
+    /* 修改日志状态标签 */
+    .ios-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .ios-status-pill.done {
+      background: rgba(52, 199, 89, 0.12);
+      color: var(--ios-green);
+    }
+
+    .ios-status-pill.pending {
+      background: rgba(0, 122, 255, 0.10);
+      color: var(--ios-blue);
+    }
+
+    /* 行右侧：仅保留极轻量的内置苹果风 SVG 小图标按钮 */
+    .ios-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .ios-icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--ios-text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, transform 0.12s;
+    }
+
+    .ios-icon-btn:hover {
+      background-color: var(--ios-fill-tertiary);
+      color: var(--ios-blue);
+    }
+
+    .ios-icon-btn.ignore-btn:hover {
+      color: var(--ios-red);
+      background-color: rgba(255, 59, 48, 0.10);
+    }
+
+    .ios-icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* 空状态 / 加载状态 / 错误状态提示 */
+    .ios-state-box {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 40px 24px;
+      gap: 10px;
+      color: var(--ios-text-secondary);
+    }
+
+    .ios-state-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ios-blue);
+    }
+
+    .ios-state-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ios-text-primary);
+    }
+
+    .ios-state-desc {
+      font-size: 12px;
+      color: var(--ios-text-secondary);
+      max-width: 290px;
+      line-height: 1.5;
+    }
+
+    /* 三、底部悬浮毛玻璃主操作栏（仅在【待打标】且存在待提交项时显示，其余视图完全收起隐藏） */
+    .ios-bottom-bar {
+      background: var(--ios-glass);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-top: 0.5px solid var(--ios-separator);
+      padding: 10px 14px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      z-index: 20;
+    }
+
+    .ios-bottom-bar.visible {
+      display: flex;
+    }
+
+    .ios-btn-primary {
+      background: var(--ios-blue);
+      color: #FFFFFF;
+      border: none;
+      border-radius: var(--ios-radius-btn);
+      height: 38px;
+      width: 100%;
+      padding: 0 18px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.25);
+      transition: transform 0.15s var(--ios-spring), background 0.15s, opacity 0.15s;
+    }
+
+    .ios-btn-primary:hover:not(:disabled) {
+      background: #006EE6;
+    }
+
+    .ios-btn-primary:active:not(:disabled) {
+      transform: scale(0.97);
+      background: var(--ios-blue-active);
+    }
+
+    .ios-btn-primary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    /* 四、窗口四边与四角拖拽缩放手柄 */
+    .resize-handle {
+      position: fixed;
+      z-index: 200;
+      touch-action: none;
+    }
+    .resize-handle.edge-n {
+      top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize;
+    }
+    .resize-handle.edge-s {
+      bottom: 0; left: 10px; right: 14px; height: 6px; cursor: ns-resize;
+    }
+    .resize-handle.edge-w {
+      left: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize;
+    }
+    .resize-handle.edge-e {
+      right: 0; top: 10px; bottom: 14px; width: 6px; cursor: ew-resize;
+    }
+    .resize-handle.corner-nw {
+      top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize;
+    }
+    .resize-handle.corner-ne {
+      top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize;
+    }
+    .resize-handle.corner-sw {
+      bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize;
+    }
+    .resize-handle.corner-se {
+      bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize;
+      display: flex; align-items: flex-end; justify-content: flex-end;
+      padding: 2px; color: rgba(60, 60, 67, 0.35);
+    }
+    .resize-handle.corner-se:hover {
+      color: rgba(60, 60, 67, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <!-- 顶部液态毛玻璃导航栏 -->
+  <header class="ios-navbar">
+    <div class="ios-segmented" role="tablist">
+      <button type="button" class="ios-segment-btn active" data-tab="pending">
+        <span>待打标</span>
+        <span id="pendingCountBadge" class="segment-count"></span>
+      </button>
+      <button type="button" class="ios-segment-btn" data-tab="followup">
+        <span>开发跟进</span>
+        <span id="followUpCountBadge" class="segment-count"></span>
+      </button>
+      <button type="button" class="ios-segment-btn" data-tab="logs">
+        <span>修改日志</span>
+      </button>
+    </div>
+
+    <button
+      type="button"
+      id="manualTagBtn"
+      class="ios-btn-tinted"
+      title="选中画布上已添加 Figma 备注的对象后点击，直接收录进开发跟进与修改日志"
+    >
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9"/>
+        <line x1="12" y1="8" x2="12" y2="16"/>
+        <line x1="8" y1="12" x2="16" y2="12"/>
+      </svg>
+      <span>手动打标</span>
+    </button>
+  </header>
+
+  <!-- 顶部悬浮轻提示 -->
+  <div id="toastEl" class="ios-toast"></div>
+
+  <!-- 中间内容区 -->
+  <main id="contentContainer" class="ios-content">
+    <div class="ios-state-box">
+      <div class="ios-state-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <polyline points="21 3 21 9 15 9"/>
+        </svg>
+      </div>
+      <div class="ios-state-title">正在自动对比当前页面设计图...</div>
+      <div class="ios-state-desc">打开即自动感知修改，无需手动点击刷新</div>
+    </div>
+  </main>
+
+  <!-- 底部悬浮毛玻璃主操作栏（仅在【待打标】且存在待提交项时显示） -->
+  <footer id="bottomBar" class="ios-bottom-bar">
+    <button type="button" id="submitTagBtn" class="ios-btn-primary">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+      <span id="submitBtnText">提交并打标</span>
+    </button>
+  </footer>
+
+  <!-- 窗口上下左右四边与四角拖拽缩放手柄 -->
+  <div class="resize-handle edge-n" data-dir="n"></div>
+  <div class="resize-handle edge-s" data-dir="s"></div>
+  <div class="resize-handle edge-w" data-dir="w"></div>
+  <div class="resize-handle edge-e" data-dir="e"></div>
+  <div class="resize-handle corner-nw" data-dir="nw"></div>
+  <div class="resize-handle corner-ne" data-dir="ne"></div>
+  <div class="resize-handle corner-sw" data-dir="sw"></div>
+  <div class="resize-handle corner-se" data-dir="se" title="拖拽缩放窗口大小">
+    <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+      <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <script>
+    // 内置高清苹果风矢量 SVG 图标（跨 Mac / Windows 100% 清晰一致）
+    const SVG_LOCATE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>`;
+    const SVG_IGNORE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+    const SVG_EMPTY_CHECK = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
+    const SVG_EMPTY_LOG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>`;
+    const SVG_ERROR = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF3B30" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+
+    let currentTab = 'pending'; // 'pending' | 'followup' | 'logs'
+    let appState = {
+      pendingItems: [],
+      followUpItems: [],
+      logItems: [],
+    };
+    let isEditingInput = false;
+    let toastTimer = null;
+
+    const tabButtons = document.querySelectorAll('.ios-segment-btn');
+    const pendingCountBadge = document.getElementById('pendingCountBadge');
+    const followUpCountBadge = document.getElementById('followUpCountBadge');
+    const manualTagBtn = document.getElementById('manualTagBtn');
+    const contentContainer = document.getElementById('contentContainer');
+    const bottomBar = document.getElementById('bottomBar');
+    const submitTagBtn = document.getElementById('submitTagBtn');
+    const submitBtnText = document.getElementById('submitBtnText');
+    const toastEl = document.getElementById('toastEl');
+
+    function showToast(msg) {
+      if (!msg) return;
+      toastEl.textContent = msg;
+      toastEl.classList.add('visible');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('visible');
+      }, 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function updateHeaderAndBottomBar() {
+      const pendingTotal = appState.pendingItems.length;
+      const pendingChecked = appState.pendingItems.filter((i) => i.checked).length;
+      const uncompletedFollowUp = appState.followUpItems.filter((i) => !i.completed).length;
+
+      pendingCountBadge.textContent = pendingTotal > 0 ? String(pendingTotal) : '';
+      followUpCountBadge.textContent = uncompletedFollowUp > 0 ? String(uncompletedFollowUp) : '';
+
+      // 【重要规范】：底部主按钮区域仅在【待打标】视图且存在待提交项时显示；切换到【开发跟进】和【修改日志】时彻底收起隐藏
+      if (currentTab === 'pending' && pendingTotal > 0) {
+        bottomBar.classList.add('visible');
+        submitTagBtn.disabled = pendingChecked === 0;
+        submitBtnText.textContent =
+          pendingChecked > 0 ? `提交并打标（${pendingChecked}）` : '请勾选要提交的改动项';
+      } else {
+        bottomBar.classList.remove('visible');
+      }
+    }
+
+    function renderView() {
+      updateHeaderAndBottomBar();
+
+      // 若用户正在原位输入框中打字，避免后台定时扫描打断光标
+      if (isEditingInput) return;
+
+      contentContainer.innerHTML = '';
+
+      if (currentTab === 'pending') {
+        renderPendingTab();
+      } else if (currentTab === 'followup') {
+        renderFollowUpTab();
+      } else if (currentTab === 'logs') {
+        renderLogsTab();
+      }
+    }
+
+    /**
+     * 视图一：【待打标】
+     */
+    function renderPendingTab() {
+      const items = appState.pendingItems;
+      if (items.length === 0) {
+        contentContainer.innerHTML = `
+          <div class="ios-state-box">
+            <div class="ios-state-icon">${SVG_EMPTY_CHECK}</div>
+            <div class="ios-state-title">当前没有待打标的改动</div>
+            <div class="ios-state-desc">你在画布上修改文字、颜色、字号或尺寸后，这里会自动识别并列出来</div>
+          </div>
+        `;
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'ios-group-card';
+
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'ios-row';
+
+        // 左侧：20×20px 苹果圆形回弹对勾框
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'ios-checkbox';
+        checkbox.checked = Boolean(item.checked);
+        checkbox.addEventListener('change', () => {
+          item.checked = checkbox.checked;
+          updateHeaderAndBottomBar();
+          parent.postMessage(
+            {
+              pluginMessage: {
+                type: 'TOGGLE_PENDING_CHECK',
+                itemId: item.id,
+                checked: checkbox.checked,
+              },
+            },
+            '*'
+          );
+        });
+
+        // 中间：点击直接原位改字的改动说明 + 所属设计图·对象名 + YYYY-MM-DD HH:mm
+        const body = document.createElement('div');
+        body.className = 'ios-row-body';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'ios-inline-input';
+        input.value = item.description;
+        input.title = '点击可直接修改改动说明';
+        input.addEventListener('focus', () => {
+          isEditingInput = true;
+        });
+        input.addEventListener('blur', () => {
+          isEditingInput = false;
+          const val = input.value.trim();
+          if (val && val !== item.description) {
+            item.description = val;
+            parent.postMessage(
+              {
+                pluginMessage: {
+                  type: 'EDIT_PENDING_DESC',
+                  itemId: item.id,
+                  description: val,
+                },
+              },
+              '*'
+            );
+          } else {
+            input.value = item.description;
+          }
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            input.blur();
+          }
+        });
+
+        const meta = document.createElement('div');
+        meta.className = 'ios-meta-line';
+        meta.innerHTML = `
+          <span class="ios-meta-target" title="${escapeHtml(
+            item.screenName + ' · ' + item.targetNodeName
+          )}">${escapeHtml(item.screenName)} · ${escapeHtml(item.targetNodeName)}</span>
+          <span class="ios-meta-time">${escapeHtml(item.timestamp)}</span>
+        `;
+
+        body.appendChild(input);
+        body.appendChild(meta);
+
+        // 若是公共组件多图联动（候选位置 > 1），提供轻量位置切换器
+        if (Array.isArray(item.candidates) && item.candidates.length > 1) {
+          const selectEl = document.createElement('select');
+          selectEl.className = 'ios-candidate-select';
+          selectEl.title = '该公共组件影响了多张设计图，可点此指定把备注打在哪一处位置上';
+          for (const cand of item.candidates) {
+            const opt = document.createElement('option');
+            opt.value = cand.nodeId;
+            opt.selected = cand.nodeId === item.targetNodeId;
+            opt.textContent = `联动 ${item.candidates.length} 处 · 打在：${cand.screenName} / ${cand.nodeName}`;
+            selectEl.appendChild(opt);
+          }
+          selectEl.addEventListener('change', () => {
+            parent.postMessage(
+              {
+                pluginMessage: {
+                  type: 'SELECT_PENDING_CANDIDATE',
+                  itemId: item.id,
+                  nodeId: selectEl.value,
+                },
+              },
+              '*'
+            );
+          });
+          body.appendChild(selectEl);
+        }
+
+        // 右侧：轻量 SVG 小图标（「定位」与「忽略」）
+        const actions = document.createElement('div');
+        actions.className = 'ios-row-actions';
+
+        const locateBtn = document.createElement('button');
+        locateBtn.type = 'button';
+        locateBtn.className = 'ios-icon-btn';
+        locateBtn.title = '在画布中定位该对象';
+        locateBtn.innerHTML = SVG_LOCATE;
+        locateBtn.addEventListener('click', () => {
+          parent.postMessage(
+            {
+              pluginMessage: {
+                type: 'LOCATE_NODE',
+                nodeId: item.targetNodeId,
+              },
+            },
+            '*'
+          );
+        });
+
+        const ignoreBtn = document.createElement('button');
+        ignoreBtn.type = 'button';
+        ignoreBtn.className = 'ios-icon-btn ignore-btn';
+        ignoreBtn.title = '忽略此项改动（直接并入基准）';
+        ignoreBtn.innerHTML = SVG_IGNORE;
+        ignoreBtn.addEventListener('click', () => {
+          parent.postMessage(
+            {
+              pluginMessage: {
+                type: 'IGNORE_PENDING_ITEM',
+                itemId: item.id,
+              },
+            },
+            '*'
+          );
+        });
+
+        actions.appendChild(locateBtn);
+        actions.appendChild(ignoreBtn);
+
+        row.appendChild(checkbox);
+        row.appendChild(body);
+        row.appendChild(actions);
+        card.appendChild(row);
+      }
+
+      contentContainer.appendChild(card);
+    }
+
+    /**
+     * 视图二：【开发跟进】
+     */
+    function renderFollowUpTab() {
+      const items = appState.followUpItems;
+      if (items.length === 0) {
+        contentContainer.innerHTML = `
+          <div class="ios-state-box">
+            <div class="ios-state-icon">${SVG_EMPTY_CHECK}</div>
+            <div class="ios-state-title">暂无待开发跟进的记录</div>
+            <div class="ios-state-desc">在【待打标】提交或点击右上角「＋ 手动打标」后，记录会出现在这里；打勾确认改完满 1 天后会自动清理</div>
+          </div>
+        `;
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'ios-group-card';
+
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'ios-row';
+
+        // 左侧：圆形对勾（打勾立撤画布备注，取消对勾恢复画布备注）
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'ios-checkbox completed-green';
+        checkbox.checked = Boolean(item.completed);
+        checkbox.title = item.completed
+          ? '已改完（取消勾选可重新把备注挂回画布）'
+          : '打勾确认开发已改完（将自动撤除画布上的备注）';
+        checkbox.addEventListener('change', () => {
+          parent.postMessage(
+            {
+              pluginMessage: {
+                type: 'TOGGLE_FOLLOWUP_COMPLETED',
+                itemId: item.id,
+                completed: checkbox.checked,
+              },
+            },
+            '*'
+          );
+        });
+
+        // 中间：支持提交后直接原位改字，同步更新画布备注与修改日志
+        const body = document.createElement('div');
+        body.className = 'ios-row-body';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'ios-inline-input ' + (item.completed ? 'completed-text' : '');
+        input.value = item.description;
+        input.title = '点击可直接修改说明文字（自动同步画布备注与修改日志）';
+        input.addEventListener('focus', () => {
+          isEditingInput = true;
+        });
+        input.addEventListener('blur', () => {
+          isEditingInput = false;
+          const val = input.value.trim();
+          if (val && val !== item.description) {
+            item.description = val;
+            parent.postMessage(
+              {
+                pluginMessage: {
+                  type: 'EDIT_FOLLOWUP_DESC',
+                  itemId: item.id,
+                  description: val,
+                },
+              },
+              '*'
+            );
+          } else {
+            input.value = item.description;
+          }
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            input.blur();
+          }
+        });
+
+        const meta = document.createElement('div');
+        meta.className = 'ios-meta-line';
+        meta.innerHTML = `
+          <span class="ios-meta-target" title="${escapeHtml(
+            item.screenName + ' · ' + item.targetNodeName
+          )}">${escapeHtml(item.screenName)} · ${escapeHtml(item.targetNodeName)}</span>
+          <span class="ios-meta-time">${escapeHtml(item.timestamp)}</span>
+        `;
+
+        body.appendChild(input);
+        body.appendChild(meta);
+
+        // 右侧：仅保留轻量「定位」图标
+        const actions = document.createElement('div');
+        actions.className = 'ios-row-actions';
+
+        const locateBtn = document.createElement('button');
+        locateBtn.type = 'button';
+        locateBtn.className = 'ios-icon-btn';
+        locateBtn.title = '在画布中定位该对象';
+        locateBtn.innerHTML = SVG_LOCATE;
+        locateBtn.addEventListener('click', () => {
+          parent.postMessage(
+            {
+              pluginMessage: {
+                type: 'LOCATE_NODE',
+                nodeId: item.targetNodeId,
+              },
+            },
+            '*'
+          );
+        });
+
+        actions.appendChild(locateBtn);
+
+        row.appendChild(checkbox);
+        row.appendChild(body);
+        row.appendChild(actions);
+        card.appendChild(row);
+      }
+
+      contentContainer.appendChild(card);
+    }
+
+    /**
+     * 视图三：【修改日志】
+     */
+    function renderLogsTab() {
+      const items = appState.logItems;
+      if (items.length === 0) {
+        contentContainer.innerHTML = `
+          <div class="ios-state-box">
+            <div class="ios-state-icon">${SVG_EMPTY_LOG}</div>
+            <div class="ios-state-title">暂无修改日志记录</div>
+            <div class="ios-state-desc">所有已提交和手动打标的记录都会按时间保存在这里；已确认改完的内容存满 1 周后会自动清除</div>
+          </div>
+        `;
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'ios-group-card';
+
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'ios-row';
+        row.style.paddingLeft = '14px';
+
+        const body = document.createElement('div');
+        body.className = 'ios-row-body';
+
+        const titleLine = document.createElement('div');
+        titleLine.style.display = 'flex';
+        titleLine.style.alignItems = 'center';
+        titleLine.style.gap = '6px';
+
+        const statusPill = document.createElement('span');
+        statusPill.className = 'ios-status-pill ' + (item.completed ? 'done' : 'pending');
+        statusPill.textContent = item.completed ? '已改完' : '跟进中';
+
+        const descSpan = document.createElement('span');
+        descSpan.style.fontSize = '13px';
+        descSpan.style.fontWeight = '500';
+        descSpan.style.color = item.completed ? 'var(--ios-text-secondary)' : 'var(--ios-text-primary)';
+        descSpan.textContent = item.description;
+
+        titleLine.appendChild(statusPill);
+        titleLine.appendChild(descSpan);
+
+        const meta = document.createElement('div');
+        meta.className = 'ios-meta-line';
+        meta.innerHTML = `
+          <span class="ios-meta-target" title="${escapeHtml(
+            item.screenName + ' · ' + item.targetNodeName
+          )}">${escapeHtml(item.screenName)} · ${escapeHtml(item.targetNodeName)}</span>
+          <span class="ios-meta-time">${escapeHtml(item.timestamp)}</span>
+        `;
+
+        body.appendChild(titleLine);
+        body.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'ios-row-actions';
+
+        const locateBtn = document.createElement('button');
+        locateBtn.type = 'button';
+        locateBtn.className = 'ios-icon-btn';
+        locateBtn.title = '在画布中定位该对象';
+        locateBtn.innerHTML = SVG_LOCATE;
+        locateBtn.addEventListener('click', () => {
+          parent.postMessage(
+            {
+              pluginMessage: {
+                type: 'LOCATE_NODE',
+                nodeId: item.targetNodeId,
+              },
+            },
+            '*'
+          );
+        });
+
+        actions.appendChild(locateBtn);
+
+        row.appendChild(body);
+        row.appendChild(actions);
+        card.appendChild(row);
+      }
+
+      contentContainer.appendChild(card);
+    }
+
+    // 顶部三段式胶囊导航切换
+    tabButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTab = btn.getAttribute('data-tab');
+        if (!targetTab || targetTab === currentTab) return;
+        currentTab = targetTab;
+        tabButtons.forEach((b) => b.classList.toggle('active', b === btn));
+        renderView();
+      });
+    });
+
+    // 右上角「＋ 手动打标」点击
+    manualTagBtn.addEventListener('click', () => {
+      parent.postMessage(
+        {
+          pluginMessage: {
+            type: 'MANUAL_TAG_FROM_SELECTION',
+          },
+        },
+        '*'
+      );
+    });
+
+    // 底部唯一主按钮「提交并打标」点击
+    submitTagBtn.addEventListener('click', () => {
+      submitTagBtn.disabled = true;
+      parent.postMessage(
+        {
+          pluginMessage: {
+            type: 'SUBMIT_PENDING_ITEMS',
+          },
+        },
+        '*'
+      );
+    });
+
+    // 接收来自主线程的消息
+    window.onmessage = (event) => {
+      const msg = event.data && event.data.pluginMessage;
+      if (!msg) return;
+
+      if (msg.type === 'STATE_UPDATED') {
+        appState = msg.state || { pendingItems: [], followUpItems: [], logItems: [] };
+        renderView();
+        return;
+      }
+
+      if (msg.type === 'MANUAL_TAG_SUCCESS') {
+        appState = msg.state || appState;
+        // 手动打标成功后自动切换到【开发跟进】视图让用户直观看到收录结果
+        currentTab = 'followup';
+        tabButtons.forEach((b) =>
+          b.classList.toggle('active', b.getAttribute('data-tab') === 'followup')
+        );
+        renderView();
+        showToast('已收录到「开发跟进」与「修改日志」');
+        return;
+      }
+
+      if (msg.type === 'TOAST_HINT') {
+        showToast(msg.message);
+        return;
+      }
+
+      if (msg.type === 'ERROR') {
+        contentContainer.innerHTML = `
+          <div class="ios-state-box">
+            <div class="ios-state-icon">${SVG_ERROR}</div>
+            <div class="ios-state-title">读取设计图时遇到问题</div>
+            <div class="ios-state-desc">${escapeHtml(msg.message || '请稍后重试')}</div>
+          </div>
+        `;
+      }
+    };
+
+    // 启动即请求首次自动对比
+    parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
+
+    // 窗口上下左右四边与四角拖拽缩放逻辑
+    (function initWindowResizeHandles() {
+      const handles = document.querySelectorAll('.resize-handle');
+      handles.forEach((handle) => {
+        handle.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const dir = handle.getAttribute('data-dir') || 'se';
+          const startX = e.screenX;
+          const startY = e.screenY;
+          const startW = window.innerWidth;
+          const startH = window.innerHeight;
+
+          handle.setPointerCapture(e.pointerId);
+
+          function onPointerMove(moveEvent) {
+            const dx = moveEvent.screenX - startX;
+            const dy = moveEvent.screenY - startY;
+            let newW = startW;
+            let newH = startH;
+
+            if (dir.includes('e')) newW = startW + dx;
+            if (dir.includes('w')) newW = startW - dx;
+            if (dir.includes('s')) newH = startH + dy;
+            if (dir.includes('n')) newH = startH - dy;
+
+            newW = Math.max(360, Math.min(1200, Math.round(newW)));
+            newH = Math.max(360, Math.min(1050, Math.round(newH)));
+
+            parent.postMessage(
+              {
+                pluginMessage: {
+                  type: 'RESIZE_WINDOW',
+                  width: newW,
+                  height: newH,
+                },
+              },
+              '*'
+            );
+          }
+
+          function onPointerUp(upEvent) {
+            handle.releasePointerCapture(upEvent.pointerId);
+            handle.removeEventListener('pointermove', onPointerMove);
+            handle.removeEventListener('pointerup', onPointerUp);
+            handle.removeEventListener('pointercancel', onPointerUp);
+          }
+
+          handle.addEventListener('pointermove', onPointerMove);
+          handle.addEventListener('pointerup', onPointerUp);
+          handle.addEventListener('pointercancel', onPointerUp);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "shejigao-gaidong-zidong-dabiao",
+  "version": "1.0.0",
+  "description": "设计稿改动自动打标（iOS 27 原生风格 · 自动感知设计稿修改并挂载 Figma 官方备注）",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/code.ts --bundle --outfile=dist/code.js --target=es2017 && cp src/ui.html dist/ui.html",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.109.0",
+    "esbuild": "^0.21.5",
+    "typescript": "^5.5.4",
+    "vitest": "^2.0.5"
+  }
+}
