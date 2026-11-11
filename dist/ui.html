@@ -493,9 +493,9 @@
 
     /* 需求六：列表行内独立浅蓝胶囊「打标」按钮与 iOS 轻提示吐司 */
     .ios-inline-tag-btn {
-      height: 24px;
-      padding: 0 10px;
-      border-radius: 12px;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 11px;
       border: none;
       background: rgba(0, 122, 255, 0.12);
       color: var(--ios-blue);
@@ -509,7 +509,7 @@
       position: relative;
       z-index: 6;
       transition: all 0.15s ease;
-      margin-right: 2px;
+      margin-right: 1px;
     }
     .ios-inline-tag-btn:hover {
       background: var(--ios-blue);
@@ -572,15 +572,15 @@
     /* 大模块卡片外层头部 */
     .ios-group-header {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
-      padding: 11px 12px;
+      padding: 10px 10px 10px 12px;
       cursor: pointer;
       background: #FFFFFF;
       border-radius: 12px 12px 0 0;
       flex-shrink: 0;
       transition: background 0.12s;
-      gap: 8px;
+      gap: 6px;
     }
     .ios-group-card.collapsed .ios-group-header {
       border-radius: 12px;
@@ -590,49 +590,53 @@
     }
     .ios-group-header-left {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       gap: 8px;
       min-width: 0;
       flex: 1;
+    }
+    .ios-group-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
     }
     .ios-group-title {
       font-size: 13px;
       font-weight: 600;
       color: var(--ios-label);
-      white-space: normal;
-      word-break: break-word;
-      overflow-wrap: anywhere;
-      line-height: 1.35;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.3;
     }
     .ios-group-subtitle {
       font-size: 11px;
       color: var(--ios-secondary);
-      white-space: normal;
-      word-break: break-word;
-      overflow-wrap: anywhere;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       line-height: 1.3;
     }
     .ios-group-badge {
       font-size: 10px;
       font-weight: 600;
-      background: rgba(0, 122, 255, 0.12);
+      background: rgba(0, 122, 255, 0.10);
       color: var(--ios-blue);
       padding: 1px 6px;
       border-radius: 99px;
       white-space: nowrap;
       flex-shrink: 0;
-      margin-top: 1px;
     }
     .ios-group-header-right {
       display: flex;
       align-items: center;
-      gap: 2px;
+      gap: 1px;
       flex-shrink: 0;
-      margin-top: -3px;
     }
     .ios-group-chevron {
-      width: 32px;
-      height: 32px;
+      width: 20px;
+      height: 26px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -658,9 +662,9 @@
     /* 内部具体细项行 */
     .ios-item-row {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       gap: 8px;
-      padding: 9px 12px 9px 24px;
+      padding: 8px 10px 8px 22px;
       border-bottom: 0.5px solid rgba(60, 60, 67, 0.08);
       position: relative;
       background: #FFFFFF;
@@ -674,7 +678,7 @@
       background: rgba(0, 122, 255, 0.02);
     }
 
-    /* 醒目的 8 大分类彩色小标签 */
+    /* 精简 2 字动作分类小标签（改 / 新增 / 删除 / 替换） */
     .ios-category-tag {
       font-size: 10px;
       font-weight: 600;
@@ -682,16 +686,19 @@
       border-radius: 4px;
       white-space: nowrap;
       flex-shrink: 0;
-      margin-top: 1px;
+      line-height: 1.35;
     }
-    .cat-文字内容 { background: #E8F2FF; color: #0066CC; }
-    .cat-字号大小 { background: #EBF8FF; color: #0077B6; }
-    .cat-字体粗细 { background: #F3E8FF; color: #7B2CBF; }
-    .cat-颜色与透明度 { background: #FFF4E5; color: #D97706; }
-    .cat-圆角 { background: #E6F9F0; color: #059669; }
-    .cat-边框与阴影 { background: #F1F5F9; color: #475569; }
-    .cat-间距与排版 { background: #ECFDF5; color: #047857; }
-    .cat-组件状态与增删 { background: #FEE2E2; color: #DC2626; }
+    .tag-add { background: #E6F9F0; color: #059669; }
+    .tag-del { background: #FEE2E2; color: #DC2626; }
+    .tag-rep { background: #F3E8FF; color: #7B2CBF; }
+    .tag-mod { background: #E8F2FF; color: #0066CC; }
+    .ios-row-top-line {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
 
     /* 单层普通卡片（用于跟进与日志） */
     .ios-card {
@@ -823,12 +830,12 @@
       word-break: break-word;
       overflow-wrap: anywhere;
       width: 100%;
+      padding-left: 1px;
     }
     .ios-time-suffix {
-      font-size: 9.5px;
-      color: #C2C2C7;
+      font-size: 10px;
+      color: #AEAEB2;
       font-weight: 400;
-      margin-left: auto;
       white-space: nowrap;
       flex-shrink: 0;
       letter-spacing: -0.1px;
@@ -919,14 +926,13 @@
     .ios-row-tail {
       display: flex;
       align-items: center;
-      gap: 2px;
+      gap: 1px;
       flex-shrink: 0;
-      margin-top: -3px;
     }
     .ios-row-tail-btn {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
       border: none;
       background: transparent;
       color: var(--ios-secondary);
@@ -2965,24 +2971,29 @@
         titleBox.style.minWidth = '0';
         titleBox.style.flex = '1';
 
+        const titleRow = document.createElement('div');
+        titleRow.className = 'ios-group-title-row';
+
         const titleText = document.createElement('span');
         titleText.className = 'ios-group-title';
         titleText.textContent = group.title;
+
+        const badge = document.createElement('span');
+        badge.className = 'ios-group-badge';
+        badge.textContent = `${group.items.length}处`;
+
+        titleRow.appendChild(titleText);
+        titleRow.appendChild(badge);
 
         const subText = document.createElement('span');
         subText.className = 'ios-group-subtitle';
         subText.textContent = group.subtitle;
 
-        titleBox.appendChild(titleText);
+        titleBox.appendChild(titleRow);
         if (group.subtitle) titleBox.appendChild(subText);
-
-        const badge = document.createElement('span');
-        badge.className = 'ios-group-badge';
-        badge.textContent = `${group.items.length} 处`;
 
         hLeft.appendChild(groupCheckHit);
         hLeft.appendChild(titleBox);
-        hLeft.appendChild(badge);
 
         // 头部右侧动作：一键整组「打标」 + 定位到大模块 + 批量忽略 + 折叠箭头（屏蔽同类移入右键菜单）
         const hRight = document.createElement('div');
@@ -3115,14 +3126,31 @@
               }, '*');
             };
 
-            // 8 大分类彩色小标签
-            const catTag = document.createElement('span');
-            catTag.className = `ios-category-tag cat-${item.category || '组件状态与增删'}`;
-            catTag.textContent = item.category || '改动';
+            // 精简短标签（新增 / 删除 / 替换 / 修改）
+            const descStr = String(item.description || '').trim();
+            let shortTagLabel = '修改';
+            let shortTagClass = 'tag-mod';
+            if (/^新增/.test(descStr)) {
+              shortTagLabel = '新增';
+              shortTagClass = 'tag-add';
+            } else if (/^(?:移除|删除)/.test(descStr)) {
+              shortTagLabel = '删除';
+              shortTagClass = 'tag-del';
+            } else if (/^替换/.test(descStr)) {
+              shortTagLabel = '替换';
+              shortTagClass = 'tag-rep';
+            }
 
-            // 主文案（支持多行自动换行）
+            const catTag = document.createElement('span');
+            catTag.className = `ios-category-tag ${shortTagClass}`;
+            catTag.textContent = shortTagLabel;
+
+            // 主文案（第一行：短标签 + 原位输入框；第二行：左对齐图层名与紧凑时间戳）
             const main = document.createElement('div');
             main.className = 'ios-row-main';
+
+            const topLine = document.createElement('div');
+            topLine.className = 'ios-row-top-line';
 
             const input = document.createElement('textarea');
             input.rows = 1;
@@ -3145,6 +3173,9 @@
               }
             };
             setTimeout(() => autoResizeTextarea(input), 0);
+
+            topLine.appendChild(catTag);
+            topLine.appendChild(input);
 
             const sub = document.createElement('div');
             sub.className = 'ios-sub-info';
@@ -3175,7 +3206,7 @@
             timeSpan.textContent = formatUiShortTime(item.timestamp);
             sub.appendChild(timeSpan);
 
-            main.appendChild(input);
+            main.appendChild(topLine);
             main.appendChild(sub);
 
             attachPhraseSuggestBar(main, input, (pickedPhrase) => {
@@ -3277,7 +3308,6 @@
             };
 
             row.appendChild(checkHit);
-            row.appendChild(catTag);
             row.appendChild(main);
             row.appendChild(tail);
             body.appendChild(row);
