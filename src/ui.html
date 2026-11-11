@@ -544,22 +544,18 @@
       transform: translateX(-50%) translateY(0);
     }
 
-    /* ========== 中间可滚动卡片列表区（右侧毛玻璃导航展开时自动留出安全边距，收起后恢复满宽） ========== */
+    /* ========== 中间可滚动卡片列表区（100% 满宽铺满，右侧毛玻璃胶囊直接悬浮在内容上方） ========== */
     .ios-content {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
-      padding: 12px 62px 14px 14px;
+      padding: 12px 16px 14px 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
-      transition: padding-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body.nav-dock-collapsed .ios-content {
-      padding-right: 16px;
     }
 
     /* ========== 任务三：大模块/分类双层折叠卡片 ========== */
@@ -2110,35 +2106,69 @@
     let isMiniMode = false;
     let toastTimer = null;
     let isLiquidStackCollapsed = false;
+    let isManualCollapsed = false;
     let liquidCollapseLock = false;
+    let isHoveringLiquidStack = false;
+    let liquidScrollTimer = null;
+    let isRestoringScroll = false;
 
     function collapseLiquidStack(e) {
       if (e) {
         e.preventDefault();
         e.stopPropagation();
       }
+      if (liquidScrollTimer) {
+        clearTimeout(liquidScrollTimer);
+        liquidScrollTimer = null;
+      }
+      isManualCollapsed = true;
       isLiquidStackCollapsed = true;
       liquidCollapseLock = true;
-      document.body.classList.add('nav-dock-collapsed');
       const stack = document.getElementById('liquidBottomStack');
       if (stack) stack.classList.add('is-collapsed');
       setTimeout(() => {
         liquidCollapseLock = false;
-      }, 380);
+      }, 360);
     }
 
     function onLiquidStackMouseEnter() {
+      isHoveringLiquidStack = true;
       if (liquidCollapseLock) return;
+      if (liquidScrollTimer) {
+        clearTimeout(liquidScrollTimer);
+        liquidScrollTimer = null;
+      }
+      isManualCollapsed = false;
       if (isLiquidStackCollapsed) {
         isLiquidStackCollapsed = false;
-        document.body.classList.remove('nav-dock-collapsed');
         const stack = document.getElementById('liquidBottomStack');
         if (stack) stack.classList.remove('is-collapsed');
       }
     }
 
     function onLiquidStackMouseLeave() {
+      isHoveringLiquidStack = false;
       liquidCollapseLock = false;
+    }
+
+    function handleMainContentScroll() {
+      if (isRestoringScroll || isHoveringLiquidStack) return;
+      const stack = document.getElementById('liquidBottomStack');
+      if (!stack) return;
+      if (!isLiquidStackCollapsed) {
+        isLiquidStackCollapsed = true;
+        stack.classList.add('is-collapsed');
+      }
+      if (liquidScrollTimer) {
+        clearTimeout(liquidScrollTimer);
+      }
+      liquidScrollTimer = setTimeout(() => {
+        liquidScrollTimer = null;
+        if (!isManualCollapsed) {
+          isLiquidStackCollapsed = false;
+          stack.classList.remove('is-collapsed');
+        }
+      }, 300);
     }
 
     let phraseMemory = {
@@ -2354,6 +2384,10 @@
     window.addEventListener('load', () => {
       parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
       setupWindowResizeHandlers();
+      const mainContentEl = document.getElementById('mainContent');
+      if (mainContentEl) {
+        mainContentEl.addEventListener('scroll', handleMainContentScroll, { passive: true });
+      }
     });
 
     window.addEventListener('message', (event) => {
@@ -2678,7 +2712,11 @@
       }
 
       if (container && prevScrollTop > 0) {
+        isRestoringScroll = true;
         container.scrollTop = prevScrollTop;
+        requestAnimationFrame(() => {
+          isRestoringScroll = false;
+        });
       }
     }
 
