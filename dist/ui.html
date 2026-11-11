@@ -1,28 +1,24 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
   <title>设计稿改动自动打标</title>
   <style>
+    /* ========== iOS 27 原生极简基础变量与重置 ========== */
     :root {
       --ios-bg: #F2F2F7;
       --ios-card: #FFFFFF;
-      --ios-glass: rgba(249, 249, 251, 0.85);
       --ios-blue: #007AFF;
+      --ios-blue-light: rgba(0, 122, 255, 0.1);
       --ios-blue-active: #0062CC;
-      --ios-blue-tint: rgba(0, 122, 255, 0.10);
       --ios-green: #34C759;
       --ios-orange: #FF9500;
-      --ios-red: #FF3B30;
-      --ios-text-primary: #000000;
-      --ios-text-secondary: rgba(60, 60, 67, 0.60);
-      --ios-text-tertiary: rgba(60, 60, 67, 0.36);
+      --ios-label: #000000;
+      --ios-secondary: #8E8E93;
+      --ios-tertiary: #C7C7CC;
       --ios-separator: rgba(60, 60, 67, 0.12);
-      --ios-fill-tertiary: rgba(118, 118, 128, 0.12);
-      --ios-radius-card: 14px;
-      --ios-radius-btn: 10px;
-      --ios-spring: cubic-bezier(0.32, 0.72, 0, 1);
+      --ios-glass-bg: rgba(249, 249, 251, 0.88);
+      --ios-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
     }
 
     * {
@@ -30,230 +26,742 @@
       margin: 0;
       padding: 0;
       -webkit-font-smoothing: antialiased;
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-      background-color: var(--ios-bg);
-      color: var(--ios-text-primary);
-      font-size: 13px;
-      line-height: 1.4;
-      font-variant-numeric: tabular-nums;
-      overflow: hidden;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
+      -webkit-tap-highlight-color: transparent;
       user-select: none;
     }
 
-    /* 一、顶部液态毛玻璃导航栏 */
+    body {
+      font-family: var(--ios-font);
+      background-color: var(--ios-bg);
+      color: var(--ios-label);
+      font-size: 13px;
+      line-height: 1.4;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ========== 任务一：精致 iOS 风格可见滚动条 ========== */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(60, 60, 67, 0.28);
+      border-radius: 99px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(60, 60, 67, 0.45);
+    }
+
+    /* ========== 顶部单行极简操作栏（始终只有1行，不堆叠） ========== */
     .ios-navbar {
-      background: var(--ios-glass);
+      flex-shrink: 0;
+      background: var(--ios-glass-bg);
       backdrop-filter: saturate(180%) blur(20px);
       -webkit-backdrop-filter: saturate(180%) blur(20px);
       border-bottom: 0.5px solid var(--ios-separator);
-      padding: 10px 14px;
+      padding: 8px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      z-index: 20;
-      flex-shrink: 0;
+      gap: 8px;
+      z-index: 50;
     }
-
-    /* iOS 原生三段式胶囊分段滑块 (Segmented Control) */
-    .ios-segmented {
-      background: var(--ios-fill-tertiary);
-      padding: 2px;
-      border-radius: 9px;
+    .ios-nav-left {
       display: flex;
+      align-items: center;
+      gap: 6px;
       flex: 1;
       min-width: 0;
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    .ios-nav-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .ios-pending-only-tools {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .ios-pending-only-tools.show {
+      display: inline-flex;
+    }
+    .ios-minimize-icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 122, 255, 0.28);
+      background: linear-gradient(180deg, #007AFF 0%, #0062CC 100%);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.32);
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .ios-minimize-icon-btn:hover {
+      background: linear-gradient(180deg, #1A87FF 0%, #0056B3 100%);
+      box-shadow: 0 3px 8px rgba(0, 122, 255, 0.44);
+      transform: translateY(-0.5px);
+    }
+    .ios-minimize-icon-btn:active {
+      transform: scale(0.92);
     }
 
-    .ios-segment-btn {
-      flex: 1;
-      border: none;
-      background: transparent;
-      padding: 5px 6px;
+    .ios-pill-btn {
+      height: 30px;
+      padding: 0 12px;
       font-size: 12px;
       font-weight: 500;
-      color: var(--ios-text-primary);
-      border-radius: 7px;
-      cursor: pointer;
-      transition: all 0.22s var(--ios-spring);
-      display: flex;
+      border-radius: 15px;
+      border: none;
+      background: var(--ios-blue-light);
+      color: var(--ios-blue);
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 4px;
-      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .ios-pill-btn:hover {
+      background: rgba(0, 122, 255, 0.18);
+    }
+    .ios-pill-btn:active {
+      transform: scale(0.96);
+      background: rgba(0, 122, 255, 0.25);
     }
 
-    .ios-segment-btn.active {
-      background: #FFFFFF;
-      font-weight: 600;
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+    .ios-sub-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+    .ios-sub-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+      flex-wrap: nowrap;
+    }
+    .ios-sub-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
     }
 
-    .segment-count {
-      font-size: 10.5px;
-      color: var(--ios-text-secondary);
-      font-weight: 600;
-    }
-
-    .ios-segment-btn.active .segment-count {
-      color: var(--ios-blue);
-    }
-
-    /* 右侧常驻小巧浅蓝胶囊按钮「＋ 手动打标」（高度 26px，中等视觉权重） */
-    .ios-btn-tinted {
-      background: var(--ios-blue-tint);
-      color: var(--ios-blue);
+    .ios-area-dropdown-btn {
       border: none;
-      border-radius: 999px;
-      height: 26px;
-      padding: 0 10px;
-      font-size: 11.5px;
-      font-weight: 600;
+      background: rgba(118, 118, 128, 0.08);
+      border-radius: 8px;
+      min-height: 28px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #3C3C43;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      flex-shrink: 0;
-      transition: transform 0.15s var(--ios-spring), background 0.15s;
-    }
-
-    .ios-btn-tinted:hover {
-      background: rgba(0, 122, 255, 0.15);
-    }
-
-    .ios-btn-tinted:active {
-      transform: scale(0.95);
-      background: rgba(0, 122, 255, 0.20);
-    }
-
-    /* 顶部轻提示条 (Toast) */
-    .ios-toast {
-      position: fixed;
-      top: 54px;
-      left: 50%;
-      transform: translateX(-50%) translateY(-10px);
-      background: rgba(28, 28, 30, 0.88);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      color: #FFFFFF;
-      padding: 7px 14px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 500;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-      opacity: 0;
-      pointer-events: none;
-      transition: all 0.25s var(--ios-spring);
-      z-index: 150;
-      max-width: 90%;
-      white-space: nowrap;
+      max-width: 170px;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: background 0.15s;
+    }
+    .ios-area-dropdown-btn:hover {
+      background: rgba(118, 118, 128, 0.14);
+      color: var(--ios-label);
+    }
+    .ios-area-dropdown-btn svg {
+      flex-shrink: 0;
     }
 
-    .ios-toast.visible {
+    .ios-filter-btn {
+      border: none;
+      background: rgba(118, 118, 128, 0.08);
+      border-radius: 8px;
+      min-height: 28px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #3C3C43;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.15s;
+    }
+    .ios-filter-btn:hover {
+      background: rgba(118, 118, 128, 0.15);
+      color: var(--ios-label);
+    }
+    .ios-filter-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* 任务三：视图切换微胶囊（按模块 / 按分类） */
+    .ios-viewmode-switch {
+      display: inline-flex;
+      background: rgba(118, 118, 128, 0.12);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 1px;
+    }
+    .ios-viewmode-btn {
+      border: none;
+      background: transparent;
+      min-height: 24px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ios-secondary);
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .ios-viewmode-btn.active {
+      background: var(--ios-card);
+      color: var(--ios-blue);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+
+    .ios-refresh-btn {
+      border: none;
+      background: transparent;
+      min-height: 28px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ios-blue);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      border-radius: 7px;
+      transition: all 0.15s;
+    }
+    .ios-refresh-btn:hover {
+      background: var(--ios-blue-light);
+    }
+    .ios-refresh-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ios-baseline-btn {
+      border: none;
+      background: rgba(52, 199, 89, 0.1);
+      min-height: 28px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #1E8E3E;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      border-radius: 7px;
+      transition: all 0.15s;
+    }
+    .ios-baseline-btn:hover {
+      background: rgba(52, 199, 89, 0.18);
+    }
+    .ios-baseline-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ios-clear-btn {
+      border: none;
+      background: transparent;
+      min-height: 28px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ios-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      border-radius: 7px;
+      transition: all 0.15s;
+    }
+    .ios-clear-btn:hover {
+      background: rgba(118, 118, 128, 0.12);
+      color: var(--ios-label);
+    }
+    .ios-clear-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* ========== 需求一：固定位置进度卡片（场景A）与悬浮进度横条（场景B） ========== */
+    .ios-floating-progress-banner {
+      display: none;
+      flex-shrink: 0;
+      height: 38px;
+      padding: 0 14px;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: saturate(180%) blur(16px);
+      -webkit-backdrop-filter: saturate(180%) blur(16px);
+      border-bottom: 0.5px solid var(--ios-separator);
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 45;
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-floating-progress-banner.show {
+      display: flex;
+    }
+    .ios-fpb-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 0;
+    }
+    .ios-fpb-bar-bg {
+      width: 72px;
+      height: 5px;
+      background: rgba(118, 118, 128, 0.16);
+      border-radius: 99px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .ios-fpb-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ios-blue);
+      border-radius: 99px;
+      transition: width 0.15s ease-out;
+    }
+    .ios-fpb-nums {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ios-blue);
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-fpb-screen {
+      font-size: 11px;
+      color: var(--ios-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .ios-fpb-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .ios-fpb-btn {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 12px;
+      border: none;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .ios-fpb-btn-pause {
+      background: rgba(0, 122, 255, 0.12);
+      color: var(--ios-blue);
+    }
+    .ios-fpb-btn-pause:hover {
+      background: rgba(0, 122, 255, 0.2);
+    }
+    .ios-fpb-btn-cancel {
+      background: rgba(118, 118, 128, 0.12);
+      color: #3C3C43;
+    }
+    .ios-fpb-btn-cancel:hover {
+      background: rgba(255, 59, 48, 0.14);
+      color: #FF3B30;
+    }
+
+    /* 场景 A：空状态居中的固定宽度「分析进度卡片」 */
+    .ios-progress-card-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .ios-progress-card {
+      width: 296px;
+      background: var(--ios-card);
+      border-radius: 16px;
+      padding: 20px 18px 16px 18px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-progress-card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ios-label);
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-progress-card-bar-bg {
+      width: 240px;
+      height: 6px;
+      background: rgba(118, 118, 128, 0.15);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .ios-progress-card-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ios-blue);
+      border-radius: 99px;
+      transition: width 0.15s ease-out;
+    }
+    .ios-progress-card-screen {
+      width: 240px;
+      height: 18px;
+      line-height: 18px;
+      font-size: 12px;
+      color: var(--ios-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ios-progress-card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .ios-progress-card-btn {
+      min-width: 76px;
+      height: 30px;
+      padding: 0 14px;
+      border-radius: 15px;
+      border: none;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+    }
+
+    /* 需求六：列表行内独立浅蓝胶囊「打标」按钮与 iOS 轻提示吐司 */
+    .ios-inline-tag-btn {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 12px;
+      border: none;
+      background: rgba(0, 122, 255, 0.12);
+      color: var(--ios-blue);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 6;
+      transition: all 0.15s ease;
+      margin-right: 2px;
+    }
+    .ios-inline-tag-btn:hover {
+      background: var(--ios-blue);
+      color: #FFFFFF;
+    }
+    .ios-inline-tag-btn:active {
+      transform: scale(0.94);
+    }
+
+    .ios-toast {
+      position: fixed;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-12px);
+      background: rgba(28, 28, 30, 0.88);
+      backdrop-filter: saturate(180%) blur(16px);
+      -webkit-backdrop-filter: saturate(180%) blur(16px);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 16px;
+      border-radius: 99px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+      z-index: 100001;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+      white-space: nowrap;
+    }
+    .ios-toast.show {
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
 
-    /* 二、中间内容区（浅灰分组底色 #F2F2F7 + 纯白大圆角卡片 #FFFFFF） */
+    /* ========== 中间可滚动卡片列表区（右侧毛玻璃导航展开时自动留出安全边距，收起后恢复满宽） ========== */
     .ios-content {
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
-      padding: 12px 14px 18px;
+      overflow-x: hidden;
+      padding: 12px 62px 14px 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      transition: padding-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.nav-dock-collapsed .ios-content {
+      padding-right: 16px;
     }
 
-    .ios-content::-webkit-scrollbar {
-      width: 5px;
-    }
-
-    .ios-content::-webkit-scrollbar-thumb {
-      background: rgba(60, 60, 67, 0.18);
-      border-radius: 3px;
-    }
-
-    /* iOS 圆角分组卡片 (Inset Grouped Card) */
+    /* ========== 任务三：大模块/分类双层折叠卡片 ========== */
     .ios-group-card {
       background: var(--ios-card);
-      border-radius: var(--ios-radius-card);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-      overflow: hidden;
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 0.5px 0.5px rgba(0, 0, 0, 0.03);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: box-shadow 0.15s;
     }
 
-    /* 极简苹果原生行布局 */
+    /* 大模块卡片外层头部 */
+    .ios-group-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 11px 12px;
+      cursor: pointer;
+      background: #FFFFFF;
+      border-radius: 12px 12px 0 0;
+      flex-shrink: 0;
+      transition: background 0.12s;
+      gap: 8px;
+    }
+    .ios-group-card.collapsed .ios-group-header {
+      border-radius: 12px;
+    }
+    .ios-group-header:hover {
+      background: rgba(118, 118, 128, 0.04);
+    }
+    .ios-group-header-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+    .ios-group-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ios-label);
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      line-height: 1.35;
+    }
+    .ios-group-subtitle {
+      font-size: 11px;
+      color: var(--ios-secondary);
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      line-height: 1.3;
+    }
+    .ios-group-badge {
+      font-size: 10px;
+      font-weight: 600;
+      background: rgba(0, 122, 255, 0.12);
+      color: var(--ios-blue);
+      padding: 1px 6px;
+      border-radius: 99px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .ios-group-header-right {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+      margin-top: -3px;
+    }
+    .ios-group-chevron {
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ios-secondary);
+      transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .ios-group-card.collapsed .ios-group-chevron {
+      transform: rotate(-90deg);
+    }
+    .ios-group-card.collapsed .ios-group-body {
+      display: none;
+    }
+
+    /* 大模块内部具体细项列表容器 */
+    .ios-group-body {
+      border-top: 0.5px solid var(--ios-separator);
+      background: #FAFAFC;
+      border-radius: 0 0 12px 12px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    /* 内部具体细项行 */
+    .ios-item-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 9px 12px 9px 24px;
+      border-bottom: 0.5px solid rgba(60, 60, 67, 0.08);
+      position: relative;
+      background: #FFFFFF;
+      flex-shrink: 0;
+      transition: background 0.12s;
+    }
+    .ios-item-row:last-child {
+      border-bottom: none;
+    }
+    .ios-item-row:hover {
+      background: rgba(0, 122, 255, 0.02);
+    }
+
+    /* 醒目的 8 大分类彩色小标签 */
+    .ios-category-tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .cat-文字内容 { background: #E8F2FF; color: #0066CC; }
+    .cat-字号大小 { background: #EBF8FF; color: #0077B6; }
+    .cat-字体粗细 { background: #F3E8FF; color: #7B2CBF; }
+    .cat-颜色与透明度 { background: #FFF4E5; color: #D97706; }
+    .cat-圆角 { background: #E6F9F0; color: #059669; }
+    .cat-边框与阴影 { background: #F1F5F9; color: #475569; }
+    .cat-间距与排版 { background: #ECFDF5; color: #047857; }
+    .cat-组件状态与增删 { background: #FEE2E2; color: #DC2626; }
+
+    /* 单层普通卡片（用于跟进与日志） */
+    .ios-card {
+      background: var(--ios-card);
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 0.5px 0.5px rgba(0, 0, 0, 0.03);
+      flex-shrink: 0;
+    }
     .ios-row {
       display: flex;
       align-items: flex-start;
       gap: 10px;
-      padding: 11px 13px;
+      padding: 11px 12px;
+      border-bottom: 0.5px solid var(--ios-separator);
+      transition: background 0.15s;
       position: relative;
-      transition: background-color 0.15s;
+    }
+    .ios-row:last-child {
+      border-bottom: none;
     }
 
-    .ios-row:not(:last-child)::after {
-      content: "";
-      position: absolute;
-      bottom: 0;
-      left: 43px;
-      right: 0;
-      height: 0.5px;
-      background-color: var(--ios-separator);
-    }
-
-    /* 20×20px 苹果圆形回弹对勾框 */
-    .ios-checkbox {
-      appearance: none;
-      -webkit-appearance: none;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      border: 1.5px solid #C7C7CC;
-      background: #FFFFFF;
+    /* 苹果圆形回弹对勾框 + 34x34px 隐形大点击热区包装器 */
+    .ios-check-hit {
+      width: 34px;
+      height: 34px;
+      margin: -8px;
+      padding: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
-      position: relative;
-      transition: all 0.18s var(--ios-spring);
       flex-shrink: 0;
-      margin-top: 1px;
+      position: relative;
+      z-index: 6;
     }
-
-    .ios-checkbox:hover {
+    .ios-check-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 9px;
+      border: 1.5px solid var(--ios-tertiary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-check-hit:hover .ios-check-circle:not(.checked):not(.indeterminate):not(.completed) {
       border-color: var(--ios-blue);
+      background: rgba(0, 122, 255, 0.06);
     }
-
-    .ios-checkbox:checked {
+    .ios-check-circle svg {
+      opacity: 0;
+      transform: scale(0.6);
+      transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-check-circle.checked {
       background: var(--ios-blue);
       border-color: var(--ios-blue);
-      transform: scale(1.02);
     }
-
-    .ios-checkbox.completed-green:checked {
+    .ios-check-circle.checked svg {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .ios-check-circle.indeterminate {
+      background: var(--ios-blue);
+      border-color: var(--ios-blue);
+    }
+    .ios-check-circle.completed {
       background: var(--ios-green);
       border-color: var(--ios-green);
     }
-
-    .ios-checkbox:checked::after {
-      content: "";
-      position: absolute;
-      left: 6px;
-      top: 3px;
-      width: 5px;
-      height: 9px;
-      border: solid #FFFFFF;
-      border-width: 0 2px 2px 0;
-      transform: rotate(45deg);
+    .ios-check-circle.completed svg {
+      opacity: 1;
+      transform: scale(1);
     }
 
-    /* 行中间主体：无边框原位改字 + 下方小字（所属页面 · 具体对象名 + YYYY-MM-DD HH:mm） */
-    .ios-row-body {
+    .ios-row-main {
       flex: 1;
       min-width: 0;
       display: flex;
@@ -265,925 +773,3196 @@
       width: 100%;
       border: none;
       background: transparent;
-      font-family: inherit;
       font-size: 13px;
       font-weight: 500;
-      color: var(--ios-text-primary);
-      line-height: 1.35;
+      color: var(--ios-label);
+      font-family: inherit;
       padding: 2px 4px;
-      margin: -2px -4px;
-      border-radius: 6px;
+      border-radius: 5px;
       outline: none;
-      transition: background-color 0.15s, box-shadow 0.15s;
+      transition: background 0.15s, box-shadow 0.15s;
+      line-height: 1.4;
+      user-select: text;
+      resize: none;
+      overflow: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      min-height: 22px;
+      display: block;
     }
-
     .ios-inline-input:hover {
-      background-color: rgba(118, 118, 128, 0.06);
+      background: rgba(118, 118, 128, 0.06);
     }
-
     .ios-inline-input:focus {
-      background-color: #FFFFFF;
+      background: #FFFFFF;
       box-shadow: 0 0 0 1.5px var(--ios-blue);
     }
-
-    .ios-inline-input.completed-text {
-      color: var(--ios-text-secondary);
+    .ios-inline-input.strikethrough {
       text-decoration: line-through;
+      color: var(--ios-secondary);
     }
 
-    .ios-meta-line {
+    .ios-sub-info {
+      font-size: 11px;
+      color: var(--ios-secondary);
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
       gap: 6px;
+      flex-wrap: wrap;
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      width: 100%;
+    }
+    .ios-time-suffix {
+      font-size: 9.5px;
+      color: #C2C2C7;
+      font-weight: 400;
+      margin-left: auto;
+      white-space: nowrap;
+      flex-shrink: 0;
+      letter-spacing: -0.1px;
+    }
+    .ios-batch-section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 4px 4px 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ios-secondary);
+      flex-shrink: 0;
+    }
+    .ios-batch-section-title.is-new {
+      color: var(--ios-blue);
+    }
+    .ios-batch-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 3px;
+      margin-right: 5px;
+      background: var(--ios-secondary);
+      vertical-align: middle;
+    }
+    .ios-batch-section-title.is-new .ios-batch-dot {
+      background: var(--ios-blue);
+      box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.16);
+    }
+    .ios-quick-sel-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(0, 122, 255, 0.09);
+      border: 0.5px solid rgba(0, 122, 255, 0.24);
+      color: var(--ios-blue);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .ios-quick-sel-bar:hover {
+      background: rgba(0, 122, 255, 0.14);
+    }
+    .ios-quick-sel-bar:active {
+      transform: scale(0.99);
+    }
+    .ios-empty-sub-btn {
+      margin-top: 2px;
+      border: none;
+      background: transparent;
+      color: var(--ios-secondary);
       font-size: 11px;
-      color: var(--ios-text-secondary);
-      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    .ios-empty-sub-btn:hover {
+      color: var(--ios-blue);
+      background: rgba(0, 122, 255, 0.06);
     }
 
-    .ios-meta-target {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .ios-cand-select {
+      font-size: 10px;
+      color: var(--ios-blue);
+      border: 0.5px solid rgba(0, 122, 255, 0.3);
+      background: rgba(0, 122, 255, 0.05);
+      border-radius: 4px;
+      padding: 2px 5px;
+      outline: none;
+      cursor: pointer;
       max-width: 210px;
     }
 
-    .ios-meta-time {
-      color: var(--ios-text-tertiary);
-      font-variant-numeric: tabular-nums;
-      flex-shrink: 0;
-    }
-
-    /* 公共组件多图联动位置切换轻量小胶囊 */
-    .ios-candidate-select {
-      margin-top: 3px;
-      align-self: flex-start;
-      background: var(--ios-fill-tertiary);
-      color: var(--ios-blue);
-      border: none;
-      border-radius: 6px;
-      padding: 2px 7px;
-      font-size: 11px;
-      font-weight: 500;
-      cursor: pointer;
-      outline: none;
-      max-width: 100%;
-    }
-
-    /* 修改日志状态标签 */
-    .ios-status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 600;
-      flex-shrink: 0;
-    }
-
-    .ios-status-pill.done {
-      background: rgba(52, 199, 89, 0.12);
-      color: var(--ios-green);
-    }
-
-    .ios-status-pill.pending {
-      background: rgba(0, 122, 255, 0.10);
-      color: var(--ios-blue);
-    }
-
-    /* 行右侧：仅保留极轻量的内置苹果风 SVG 小图标按钮 */
-    .ios-row-actions {
+    .ios-row-tail {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 2px;
       flex-shrink: 0;
-      margin-top: 1px;
+      margin-top: -3px;
     }
-
-    .ios-icon-btn {
-      width: 26px;
-      height: 26px;
-      border-radius: 7px;
+    .ios-row-tail-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
       border: none;
       background: transparent;
-      color: var(--ios-text-secondary);
-      display: inline-flex;
+      color: var(--ios-secondary);
+      display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background-color 0.15s, color 0.15s, transform 0.12s;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 6;
+      transition: all 0.15s;
     }
-
-    .ios-icon-btn:hover {
-      background-color: var(--ios-fill-tertiary);
-      color: var(--ios-blue);
+    .ios-row-tail-btn:hover {
+      background: rgba(118, 118, 128, 0.14);
+      color: var(--ios-label);
     }
-
-    .ios-icon-btn.ignore-btn:hover {
-      color: var(--ios-red);
-      background-color: rgba(255, 59, 48, 0.10);
-    }
-
-    .ios-icon-btn:active {
+    .ios-row-tail-btn:active {
       transform: scale(0.92);
     }
 
-    /* 空状态 / 加载状态 / 错误状态提示 */
-    .ios-state-box {
+    .ios-load-more-btn {
+      width: 100%;
+      padding: 9px 12px;
+      border: none;
+      border-top: 0.5px solid rgba(60, 60, 67, 0.08);
+      background: #F9F9FB;
+      color: var(--ios-blue);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      transition: background 0.12s;
+    }
+    .ios-load-more-btn:hover {
+      background: rgba(0, 122, 255, 0.06);
+    }
+
+    .ios-empty-state {
       flex: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
+      padding: 40px 20px;
       text-align: center;
-      padding: 40px 24px;
-      gap: 10px;
-      color: var(--ios-text-secondary);
+      color: var(--ios-secondary);
+      gap: 12px;
     }
-
-    .ios-state-icon {
+    .ios-empty-icon {
       width: 44px;
       height: 44px;
-      border-radius: 12px;
-      background: #FFFFFF;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+      border-radius: 22px;
+      background: rgba(118, 118, 128, 0.08);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: var(--ios-blue);
+      color: var(--ios-secondary);
     }
-
-    .ios-state-title {
+    .ios-empty-title {
       font-size: 14px;
       font-weight: 600;
-      color: var(--ios-text-primary);
+      color: var(--ios-label);
     }
-
-    .ios-state-desc {
+    .ios-empty-desc {
       font-size: 12px;
-      color: var(--ios-text-secondary);
-      max-width: 290px;
+      color: var(--ios-secondary);
+      max-width: 280px;
       line-height: 1.5;
     }
+    .ios-empty-btn {
+      margin-top: 6px;
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 16px;
+      border: none;
+      background: var(--ios-blue);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      box-shadow: 0 1px 3px rgba(0, 122, 255, 0.25);
+      transition: all 0.15s;
+    }
+    .ios-empty-btn:hover {
+      background: var(--ios-blue-active);
+    }
+    .ios-empty-btn:active {
+      transform: scale(0.96);
+    }
 
-    /* 三、底部悬浮毛玻璃主操作栏（仅在【待打标】且存在待提交项时显示，其余视图完全收起隐藏） */
+    /* ========== 底部悬浮毛玻璃操作栏 ========== */
     .ios-bottom-bar {
-      background: var(--ios-glass);
+      flex-shrink: 0;
+      background: var(--ios-glass-bg);
       backdrop-filter: saturate(180%) blur(20px);
       -webkit-backdrop-filter: saturate(180%) blur(20px);
       border-top: 0.5px solid var(--ios-separator);
-      padding: 10px 14px;
+      padding: 10px 18px 10px 14px;
       display: none;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      flex-shrink: 0;
-      z-index: 20;
+      z-index: 50;
     }
-
-    .ios-bottom-bar.visible {
+    .ios-bottom-bar.show {
       display: flex;
     }
-
-    .ios-btn-primary {
+    .ios-bottom-info {
+      font-size: 12px;
+      color: var(--ios-secondary);
+    }
+    .ios-bottom-info span {
+      font-weight: 600;
+      color: var(--ios-blue);
+    }
+    .ios-primary-submit-btn {
+      height: 36px;
+      padding: 0 20px;
+      border-radius: 18px;
+      border: none;
       background: var(--ios-blue);
       color: #FFFFFF;
-      border: none;
-      border-radius: var(--ios-radius-btn);
-      height: 38px;
-      width: 100%;
-      padding: 0 18px;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.25);
-      transition: transform 0.15s var(--ios-spring), background 0.15s, opacity 0.15s;
+      gap: 5px;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.35);
+      transition: all 0.15s cubic-bezier(0.32, 0.72, 0, 1);
     }
-
-    .ios-btn-primary:hover:not(:disabled) {
-      background: #006EE6;
-    }
-
-    .ios-btn-primary:active:not(:disabled) {
-      transform: scale(0.97);
+    .ios-primary-submit-btn:hover {
       background: var(--ios-blue-active);
     }
-
-    .ios-btn-primary:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-      box-shadow: none;
+    .ios-primary-submit-btn:active {
+      transform: scale(0.97);
     }
 
-    /* 四、窗口四边与四角拖拽缩放手柄 */
+    /* ========== 三级级联区域选择弹层 (3-Column Selector Sheet) ========== */
+    .ios-modal-mask {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 9999;
+      display: none;
+      align-items: flex-end;
+    }
+    .ios-modal-mask.open {
+      display: flex;
+    }
+    .ios-selector-sheet {
+      width: 100%;
+      height: 80%;
+      max-height: 480px;
+      background: #FFFFFF;
+      border-top-left-radius: 16px;
+      border-top-right-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
+      animation: slideUp 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+
+    .ios-sheet-header {
+      padding: 12px 14px 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 0.5px solid var(--ios-separator);
+      flex-shrink: 0;
+    }
+    .ios-sheet-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ios-label);
+    }
+    .ios-sheet-close-btn {
+      border: none;
+      background: rgba(118, 118, 128, 0.14);
+      width: 32px;
+      height: 32px;
+      border-radius: 16px;
+      color: var(--ios-secondary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      z-index: 100;
+      transition: background 0.15s, transform 0.1s, color 0.15s;
+    }
+    .ios-sheet-close-btn:hover {
+      background: rgba(118, 118, 128, 0.25);
+      color: var(--ios-label);
+    }
+    .ios-sheet-close-btn:active {
+      transform: scale(0.92);
+    }
+
+    .ios-sheet-selection-banner {
+      background: rgba(0, 122, 255, 0.08);
+      border-bottom: 0.5px solid rgba(0, 122, 255, 0.15);
+      padding: 8px 14px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .ios-sheet-selection-banner.show {
+      display: flex;
+    }
+    .ios-sheet-selection-banner:hover {
+      background: rgba(0, 122, 255, 0.14);
+    }
+    .ios-sel-banner-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ios-blue);
+    }
+    .ios-sel-banner-hint {
+      font-size: 11px;
+      color: var(--ios-secondary);
+    }
+
+    .ios-sheet-columns {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      background: #F9F9FB;
+    }
+    .ios-col {
+      flex: 1;
+      min-height: 0;
+      border-right: 0.5px solid var(--ios-separator);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #FFFFFF;
+    }
+    .ios-col:last-child {
+      border-right: none;
+    }
+    .ios-col-title {
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ios-secondary);
+      background: rgba(118, 118, 128, 0.06);
+      border-bottom: 0.5px solid var(--ios-separator);
+      flex-shrink: 0;
+    }
+    .ios-col-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 4px 0;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+    }
+    .ios-col-item {
+      display: flex;
+      align-items: center;
+      padding: 7px 10px;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--ios-label);
+      transition: background 0.1s;
+    }
+    .ios-col-item:hover {
+      background: rgba(118, 118, 128, 0.08);
+    }
+    .ios-col-item.active {
+      background: rgba(0, 122, 255, 0.1);
+      color: var(--ios-blue);
+      font-weight: 500;
+    }
+    .ios-col-item-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ios-mini-checkbox {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      border: 1px solid var(--ios-tertiary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: #FFFFFF;
+      transition: all 0.15s;
+    }
+    .ios-mini-checkbox.checked {
+      background: var(--ios-blue);
+      border-color: var(--ios-blue);
+    }
+    .ios-mini-checkbox.indeterminate {
+      background: var(--ios-blue);
+      border-color: var(--ios-blue);
+    }
+    .ios-mini-checkbox svg {
+      display: none;
+    }
+    .ios-mini-checkbox.checked svg.svg-check {
+      display: block;
+    }
+    .ios-mini-checkbox.indeterminate svg.svg-minus {
+      display: block;
+    }
+
+    .ios-sheet-footer {
+      padding: 10px 14px;
+      border-top: 0.5px solid var(--ios-separator);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #FFFFFF;
+      flex-shrink: 0;
+    }
+    .ios-sheet-summary {
+      font-size: 12px;
+      color: var(--ios-secondary);
+    }
+    .ios-sheet-summary span {
+      font-weight: 600;
+      color: var(--ios-blue);
+    }
+
+    /* ========== 需求五：极简双纯图标最小化模式 (86x40px，仅展开+分析2个纯icon) ========== */
+    body.mini-mode {
+      height: 40px !important;
+      background: transparent;
+      overflow: hidden;
+    }
+    .mini-container {
+      display: none;
+    }
+    body.mini-mode .ios-navbar,
+    body.mini-mode .ios-floating-progress-banner,
+    body.mini-mode .ios-content,
+    body.mini-mode .ios-bottom-bar,
+    body.mini-mode .ios-modal-mask,
+    body.mini-mode .ios-followup-vertical-dock,
+    body.mini-mode .ios-context-menu {
+      display: none !important;
+    }
+    body.mini-mode .mini-container {
+      display: flex;
+      width: 100%;
+      height: 40px;
+      background: var(--ios-glass-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border: 0.5px solid var(--ios-separator);
+      align-items: center;
+      justify-content: center;
+      padding: 0 5px;
+      border-radius: 20px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+      gap: 6px;
+    }
+    .mini-icon-analyze-btn {
+      position: relative;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(180deg, #007AFF 0%, #0062CC 100%);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 2px 5px rgba(0, 122, 255, 0.35);
+      transition: all 0.15s;
+    }
+    .mini-icon-analyze-btn:hover {
+      background: linear-gradient(180deg, #1A87FF 0%, #0056B3 100%);
+      transform: scale(1.04);
+    }
+    .mini-icon-analyze-btn:active {
+      transform: scale(0.93);
+    }
+    .mini-icon-analyze-btn.analyzing {
+      background: linear-gradient(180deg, #FF9F0A 0%, #FF8000 100%);
+      box-shadow: 0 0 8px rgba(255, 149, 0, 0.45);
+    }
+    /* 分析中状态：按钮外框顺时针从顶部（12点方向）转一圈的发光进度条 */
+    .mini-progress-ring {
+      position: absolute;
+      top: -4px;
+      left: -4px;
+      width: 38px;
+      height: 38px;
+      pointer-events: none;
+      transform: rotate(-90deg); /* 起点固定在正上方 12 点钟方向 */
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    .mini-icon-analyze-btn.analyzing .mini-progress-ring {
+      opacity: 1;
+    }
+    .mini-progress-ring-track {
+      fill: none;
+      stroke: rgba(255, 149, 0, 0.22);
+      stroke-width: 2.4;
+    }
+    .mini-progress-ring-arc {
+      fill: none;
+      stroke: url(#miniGlowGrad);
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-dasharray: 100.53;
+      stroke-dashoffset: 100.53;
+      filter: drop-shadow(0 0 3px rgba(255, 160, 0, 0.95)) drop-shadow(0 0 6px rgba(255, 214, 10, 0.75));
+      transition: stroke-dashoffset 0.18s ease-out;
+    }
+    .mini-icon-analyze-btn.analyzing.sweep-loop .mini-progress-ring-arc {
+      animation: miniRingClockwiseSweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    @keyframes miniRingClockwiseSweep {
+      0% {
+        stroke-dashoffset: 100.53;
+      }
+      75% {
+        stroke-dashoffset: 0;
+      }
+      100% {
+        stroke-dashoffset: 0;
+      }
+    }
+    .mini-restore-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(118, 118, 128, 0.14);
+      color: #1C1C1E;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .mini-restore-btn:hover {
+      background: rgba(118, 118, 128, 0.24);
+      color: var(--ios-blue);
+    }
+    .mini-restore-btn:active {
+      transform: scale(0.93);
+    }
+
+    /* ========== 右键快捷菜单 (iOS Context Menu) ========== */
+    .ios-context-menu {
+      position: fixed;
+      z-index: 100002;
+      min-width: 196px;
+      max-width: 250px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: saturate(180%) blur(22px);
+      -webkit-backdrop-filter: saturate(180%) blur(22px);
+      border: 0.5px solid rgba(60, 60, 67, 0.18);
+      border-radius: 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+      padding: 4px;
+      display: none;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .ios-context-menu.open {
+      display: flex;
+    }
+    .ios-ctx-item {
+      border: none;
+      background: transparent;
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ios-label);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.12s;
+    }
+    .ios-ctx-item:hover {
+      background: rgba(0, 122, 255, 0.1);
+      color: var(--ios-blue);
+    }
+    .ios-ctx-item.danger {
+      color: #FF3B30;
+    }
+    .ios-ctx-item.danger:hover {
+      background: rgba(255, 59, 48, 0.1);
+      color: #FF3B30;
+    }
+    .ios-ctx-divider {
+      height: 0.5px;
+      background: var(--ios-separator);
+      margin: 2px 6px;
+    }
+
+    /* ========== 1:1 还原 iOS 26/27 右下角高透折射液态玻璃胶囊栏（默认展开，点最下方纯Icon按钮收起，移到右边缘自动展开） ========== */
+    body.mini-mode .ios-right-liquid-rail {
+      display: none !important;
+    }
+    .ios-right-liquid-rail {
+      position: fixed;
+      right: 0;
+      bottom: 12px;
+      z-index: 100001;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+
+    .ios-liquid-bottom-stack {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px; /* 待改/已完、主导航、底部收起圆钮紧凑间距 */
+      padding-left: 6px;
+      transform: translateX(-8px); /* 默认常驻展开 */
+      transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    /* 点击最下方收起按钮后，整体贴右边缘只露 11px 细长液态玻璃把手 */
+    .ios-liquid-bottom-stack.is-collapsed {
+      transform: translateX(calc(100% - 11px));
+    }
+
+    /* 细腻通透的苹果毛玻璃材质（在浅白底色上清晰呈现磨砂半透明层次感） */
+    .ios-liquid-capsule {
+      position: relative;
+      width: 50px;
+      padding: 4px;
+      border-radius: 25px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: rgba(235, 237, 242, 0.65);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      border: 0.5px solid rgba(60, 60, 67, 0.14);
+      box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.85),
+        0 8px 24px -4px rgba(0, 0, 0, 0.12),
+        0 2px 6px rgba(0, 0, 0, 0.05);
+      transition:
+        box-shadow 0.3s ease,
+        background 0.3s ease;
+    }
+
+    /* 贴边收起态左侧边缘的精致 iOS 蓝色竖向导引细条（展开时隐藏） */
+    .ios-liquid-capsule::before {
+      content: '';
+      position: absolute;
+      left: 3px;
+      top: 22%;
+      bottom: 22%;
+      width: 3px;
+      border-radius: 99px;
+      background: linear-gradient(180deg, rgba(0, 122, 255, 0.55) 0%, rgba(0, 122, 255, 0.9) 50%, rgba(0, 122, 255, 0.55) 100%);
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .ios-liquid-bottom-stack.is-collapsed .ios-liquid-capsule::before {
+      opacity: 0.95;
+    }
+
+    .ios-liquid-btn {
+      position: relative;
+      z-index: 1;
+      border: none;
+      background: transparent;
+      width: 42px;
+      height: 42px;
+      border-radius: 21px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      color: #1C1C1E;
+      flex-shrink: 0;
+      transition:
+        opacity 0.22s ease,
+        transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+        background 0.18s ease,
+        color 0.18s ease;
+    }
+    /* 收起贴边时隐藏内部图标文字防截断，展开时清晰呈现 */
+    .ios-liquid-bottom-stack.is-collapsed .ios-liquid-btn,
+    .ios-liquid-bottom-stack.is-collapsed .ios-liquid-collapse-orb svg {
+      opacity: 0;
+      transform: scale(0.82);
+      pointer-events: none;
+    }
+
+    .ios-liquid-btn svg {
+      flex-shrink: 0;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-liquid-btn-label {
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1.05;
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+    }
+    .ios-liquid-btn:hover:not(.active) {
+      background: rgba(118, 118, 128, 0.10);
+      color: var(--ios-blue);
+    }
+    .ios-liquid-btn:active {
+      transform: scale(0.91) !important;
+    }
+
+    /* 选中态：磨砂深一阶圆托 + 苹果蓝图标与文字 */
+    .ios-liquid-btn.active {
+      background: rgba(118, 118, 128, 0.16);
+      box-shadow: inset 0 0.5px 0.5px rgba(255, 255, 255, 0.6);
+      color: var(--ios-blue);
+    }
+
+    /* 最底部独立毛玻璃圆形「收起」纯图标按钮 */
+    .ios-liquid-collapse-orb {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 19px;
+      border: 0.5px solid rgba(60, 60, 67, 0.14);
+      background: rgba(235, 237, 242, 0.65);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.85),
+        0 6px 18px -4px rgba(0, 0, 0, 0.12),
+        0 2px 5px rgba(0, 0, 0, 0.05);
+      color: #3C3C43;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+      flex-shrink: 0;
+    }
+    .ios-liquid-collapse-orb:hover {
+      background: rgba(222, 226, 234, 0.8);
+      color: var(--ios-blue);
+      transform: scale(1.05);
+    }
+    .ios-liquid-collapse-orb:active {
+      transform: scale(0.92);
+    }
+
+    /* 开发跟进叠层子胶囊显隐 */
+    .ios-followup-sub-capsule {
+      display: none;
+    }
+    .ios-followup-sub-capsule.show {
+      display: flex;
+    }
+
+    /* ========== 手动打标语言学习推荐词条栏 ========== */
+    .ios-phrase-suggest-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      padding: 3px 2px 1px 2px;
+    }
+    .ios-phrase-chip {
+      border: 0.5px solid rgba(0, 122, 255, 0.25);
+      background: rgba(0, 122, 255, 0.06);
+      color: var(--ios-blue);
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 99px;
+      cursor: pointer;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: all 0.12s;
+    }
+    .ios-phrase-chip:hover {
+      background: rgba(0, 122, 255, 0.16);
+    }
+    .ios-empty-secondary-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+    .ios-empty-sec-pill {
+      border: 0.5px solid rgba(60, 60, 67, 0.15);
+      background: rgba(255, 255, 255, 0.75);
+      color: #3C3C43;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 99px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.15s;
+    }
+    .ios-empty-sec-pill:hover {
+      background: #FFFFFF;
+      color: var(--ios-blue);
+      border-color: rgba(0, 122, 255, 0.35);
+    }
+
     .resize-handle {
       position: fixed;
-      z-index: 200;
+      z-index: 99999;
+      pointer-events: auto;
       touch-action: none;
     }
-    .resize-handle.edge-n {
-      top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize;
+    .resize-handle-l { top: 0; left: 0; width: 8px; height: 100%; cursor: ew-resize; }
+    .resize-handle-r { top: 0; right: 0; width: 8px; height: 100%; cursor: ew-resize; }
+    .resize-handle-b { bottom: 0; left: 0; width: 100%; height: 8px; cursor: ns-resize; }
+    .resize-handle-bl { bottom: 0; left: 0; width: 16px; height: 16px; cursor: nesw-resize; z-index: 100000; }
+    .resize-handle-br { bottom: 0; right: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 100000; }
+
+    /* 当选择器弹层打开时，彻底隐藏并禁用边缘拖拽手柄，绝不拦截弹层点击与滚动条 */
+    body.has-modal-open .resize-handle {
+      display: none !important;
+      pointer-events: none !important;
     }
-    .resize-handle.edge-s {
-      bottom: 0; left: 10px; right: 14px; height: 6px; cursor: ns-resize;
+
+    /* ========== 过滤规则设置弹层样式 ========== */
+    .ios-filter-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 14px;
+      background: var(--ios-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
-    .resize-handle.edge-w {
-      left: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize;
+    .ios-filter-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ios-secondary);
+      padding: 0 4px 4px 4px;
     }
-    .resize-handle.edge-e {
-      right: 0; top: 10px; bottom: 14px; width: 6px; cursor: ew-resize;
+    .ios-filter-card {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
-    .resize-handle.corner-nw {
-      top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize;
+    .ios-chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
     }
-    .resize-handle.corner-ne {
-      top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize;
+    .ios-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(0, 122, 255, 0.1);
+      color: var(--ios-blue);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 8px;
+      border-radius: 8px;
     }
-    .resize-handle.corner-sw {
-      bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize;
+    .ios-chip-remove {
+      border: none;
+      background: transparent;
+      color: var(--ios-blue);
+      cursor: pointer;
+      width: 18px;
+      height: 18px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      line-height: 1;
     }
-    .resize-handle.corner-se {
-      bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize;
-      display: flex; align-items: flex-end; justify-content: flex-end;
-      padding: 2px; color: rgba(60, 60, 67, 0.35);
+    .ios-chip-remove:hover {
+      background: rgba(0, 122, 255, 0.2);
     }
-    .resize-handle.corner-se:hover {
-      color: rgba(60, 60, 67, 0.65);
+    .ios-kw-input-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .ios-kw-input {
+      flex: 1;
+      height: 30px;
+      border: 1px solid var(--ios-separator);
+      border-radius: 8px;
+      padding: 0 10px;
+      font-size: 12px;
+      outline: none;
+      font-family: inherit;
+    }
+    .ios-kw-input:focus {
+      border-color: var(--ios-blue);
+    }
+    .ios-switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 0.5px solid var(--ios-separator);
+      gap: 10px;
+    }
+    .ios-switch-row:last-child {
+      border-bottom: none;
+    }
+    .ios-switch-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ios-label);
+    }
+    .ios-switch-desc {
+      font-size: 11px;
+      color: var(--ios-secondary);
+      margin-top: 1px;
+    }
+    .ios-toggle-input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--ios-blue);
+      cursor: pointer;
+      flex-shrink: 0;
     }
   </style>
 </head>
 <body>
-  <!-- 顶部液态毛玻璃导航栏 -->
-  <header class="ios-navbar">
-    <div class="ios-segmented" role="tablist">
-      <button type="button" class="ios-segment-btn active" data-tab="pending">
-        <span>待打标</span>
-        <span id="pendingCountBadge" class="segment-count"></span>
+
+  <!-- ========== 正常完整窗口视图 ========== -->
+
+  <header class="ios-navbar" id="topSubNavbar">
+    <div class="ios-nav-left">
+      <button class="ios-area-dropdown-btn" onclick="openAreaSelector()" id="btnAreaSelector" title="选择需要对比分析的设计图区域">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+        <span id="areaDropdownLabel">分析区域</span>
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </button>
-      <button type="button" class="ios-segment-btn" data-tab="followup">
-        <span>开发跟进</span>
-        <span id="followUpCountBadge" class="segment-count"></span>
+
+      <button class="ios-filter-btn" onclick="openFilterModal()" title="配置自动屏蔽关键词与检测类别">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+        <span>过滤</span>
       </button>
-      <button type="button" class="ios-segment-btn" data-tab="logs">
-        <span>修改日志</span>
-      </button>
+
+      <!-- 仅当【待打标】有列表项时按需显现的列表切换与快捷按钮 -->
+      <div class="ios-pending-only-tools" id="subBarPending">
+        <div class="ios-viewmode-switch" id="viewModeSwitch">
+          <button class="ios-viewmode-btn active" id="btnModeModule" onclick="switchPendingGroupMode('module')">按模块</button>
+          <button class="ios-viewmode-btn" id="btnModeCategory" onclick="switchPendingGroupMode('category')">按分类</button>
+        </div>
+        <button class="ios-clear-btn" id="btnSelectAllPending" onclick="toggleSelectAllPending()" title="全选或取消全选待打标项">
+          <span id="btnSelectAllLabel">全选</span>
+        </button>
+        <button class="ios-clear-btn" id="btnClearPending" onclick="triggerClearPending()" title="清空待打标列表并将当前状态存为新对比起点">
+          <span>清空</span>
+        </button>
+        <button class="ios-refresh-btn" id="btnQuickRefresh" onclick="triggerRefreshLastArea()" title="重新扫描比对已选区域改动">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+          <span>刷新</span>
+        </button>
+      </div>
     </div>
 
-    <button
-      type="button"
-      id="manualTagBtn"
-      class="ios-btn-tinted"
-      title="选中画布上已添加 Figma 备注的对象后点击，直接收录进开发跟进与修改日志"
-    >
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="9"/>
-        <line x1="12" y1="8" x2="12" y2="16"/>
-        <line x1="8" y1="12" x2="16" y2="12"/>
-      </svg>
-      <span>手动打标</span>
-    </button>
+    <div class="ios-nav-right">
+      <button class="ios-pill-btn" onclick="triggerManualTag()" title="读取已在画布添加的备注并快速手动打标">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        <span>手动打标</span>
+      </button>
+      <button class="ios-minimize-icon-btn" onclick="enterMiniMode()" title="缩小为超小双图标浮窗">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+      </button>
+    </div>
   </header>
 
-  <!-- 顶部悬浮轻提示 -->
-  <div id="toastEl" class="ios-toast"></div>
-
-  <!-- 中间内容区 -->
-  <main id="contentContainer" class="ios-content">
-    <div class="ios-state-box">
-      <div class="ios-state-icon">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-          <polyline points="21 3 21 9 15 9"/>
-        </svg>
+  <!-- 场景 B：当首页已有待打标改动列表时，在列表正上方固定悬挂独立等宽的「悬浮进度横条」 -->
+  <div class="ios-floating-progress-banner" id="floatingProgressBanner">
+    <div class="ios-fpb-left">
+      <div class="ios-fpb-bar-bg">
+        <div class="ios-fpb-bar-fill" id="fpbBarFill"></div>
       </div>
-      <div class="ios-state-title">正在自动对比当前页面设计图...</div>
-      <div class="ios-state-desc">打开即自动感知修改，无需手动点击刷新</div>
+      <span class="ios-fpb-nums" id="fpbNums">0/0</span>
+      <span class="ios-fpb-screen" id="fpbScreenName">正在准备...</span>
     </div>
+    <div class="ios-fpb-actions">
+      <button type="button" class="ios-fpb-btn ios-fpb-btn-pause" id="fpbPauseBtn" onclick="togglePauseAnalysis()">暂停</button>
+      <button type="button" class="ios-fpb-btn ios-fpb-btn-cancel" onclick="cancelAnalysis()">取消</button>
+    </div>
+  </div>
+
+  <!-- iOS 风格轻提示吐司 -->
+  <div class="ios-toast" id="iosToast">打标成功</div>
+
+  <!-- 中间卡片列表区（支持滚轮滑动与常驻滑动条） -->
+  <main class="ios-content" id="mainContent">
   </main>
 
-  <!-- 底部悬浮毛玻璃主操作栏（仅在【待打标】且存在待提交项时显示） -->
-  <footer id="bottomBar" class="ios-bottom-bar">
-    <button type="button" id="submitTagBtn" class="ios-btn-primary">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="20 6 9 17 4 12"/>
-      </svg>
-      <span id="submitBtnText">提交并打标</span>
+  <!-- 底部悬浮毛玻璃操作栏（仅当主动勾选至少 1 项时浮出） -->
+  <footer class="ios-bottom-bar" id="bottomBar">
+    <div class="ios-bottom-info">
+      已勾选 <span id="checkedCount">0</span> 项改动
+    </div>
+    <button class="ios-primary-submit-btn" onclick="submitPendingItems()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+      <span id="submitBtnLabel">提交并打标 (已选 0 项)</span>
     </button>
   </footer>
 
-  <!-- 窗口上下左右四边与四角拖拽缩放手柄 -->
-  <div class="resize-handle edge-n" data-dir="n"></div>
-  <div class="resize-handle edge-s" data-dir="s"></div>
-  <div class="resize-handle edge-w" data-dir="w"></div>
-  <div class="resize-handle edge-e" data-dir="e"></div>
-  <div class="resize-handle corner-nw" data-dir="nw"></div>
-  <div class="resize-handle corner-ne" data-dir="ne"></div>
-  <div class="resize-handle corner-sw" data-dir="sw"></div>
-  <div class="resize-handle corner-se" data-dir="se" title="拖拽缩放窗口大小">
-    <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-      <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-    </svg>
+  <!-- ========== 三级级联区域选择弹层 (3-Column Area Selector) ========== -->
+  <div class="ios-modal-mask" id="areaModalMask" onclick="onMaskClick(event)">
+    <div class="ios-selector-sheet" onclick="event.stopPropagation()">
+      <div class="ios-sheet-header">
+        <div class="ios-sheet-title">选择需要分析的设计图区域</div>
+        <button class="ios-sheet-close-btn" type="button" onclick="closeAreaSelector()" aria-label="关闭" title="关闭选择器 (Esc)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <div class="ios-sheet-selection-banner" id="bannerSelection" onclick="analyzeCurrentSelectionNow()">
+        <div class="ios-sel-banner-left">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="12 8 8 12 12 16 12 8"></polygon></svg>
+          <span id="bannerSelectionTitle">分析当前选中区域</span>
+        </div>
+        <span class="ios-sel-banner-hint">点击立即开始 ➔</span>
+      </div>
+
+      <div class="ios-sheet-columns">
+        <div class="ios-col">
+          <div class="ios-col-title">1. 大页面 (Page)</div>
+          <div class="ios-col-list" id="colPages"></div>
+        </div>
+        <div class="ios-col">
+          <div class="ios-col-title">2. 大分区 (Section)</div>
+          <div class="ios-col-list" id="colSections"></div>
+        </div>
+        <div class="ios-col">
+          <div class="ios-col-title">3. 具体画板 (Frame)</div>
+          <div class="ios-col-list" id="colScreens"></div>
+        </div>
+      </div>
+
+      <div class="ios-sheet-footer">
+        <div class="ios-sheet-summary">
+          已勾选 <span id="selectedScreensCount">0</span> 张设计图
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="ios-pill-btn" type="button" onclick="closeAreaSelector()">取消</button>
+          <button class="ios-pill-btn" type="button" onclick="resetToCurrentPage()">重置为当前页</button>
+          <button class="ios-primary-submit-btn" type="button" style="height:32px; padding:0 14px; font-size:12px;" onclick="confirmAnalyzeSelectedScreens()">开始分析</button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script>
-    // 内置高清苹果风矢量 SVG 图标（跨 Mac / Windows 100% 清晰一致）
-    const SVG_LOCATE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>`;
-    const SVG_IGNORE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
-    const SVG_EMPTY_CHECK = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
-    const SVG_EMPTY_LOG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>`;
-    const SVG_ERROR = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF3B30" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+  <!-- ========== 过滤规则设置弹层 (Filter Rules Modal) ========== -->
+  <div class="ios-modal-mask" id="filterModalMask" onclick="onFilterMaskClick(event)">
+    <div class="ios-selector-sheet" style="height: 85%; max-height: 540px;" onclick="event.stopPropagation()">
+      <div class="ios-sheet-header">
+        <div class="ios-sheet-title">过滤与识别规则设置</div>
+        <button class="ios-sheet-close-btn" type="button" onclick="closeFilterModal()" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
 
-    let currentTab = 'pending'; // 'pending' | 'followup' | 'logs'
+      <div class="ios-filter-body">
+        <div>
+          <div class="ios-filter-section-title">按名称屏蔽图层/组件（包含即自动跳过）</div>
+          <div class="ios-filter-card">
+            <div class="ios-chip-list" id="blockedKeywordsChips"></div>
+            <div class="ios-kw-input-row">
+              <input type="text" class="ios-kw-input" id="newKeywordInput" placeholder="输入不想检测的模块/组件名，如：导航栏、状态栏..." onkeydown="if(event.key==='Enter') addBlockedKeyword()">
+              <button class="ios-pill-btn" type="button" onclick="addBlockedKeyword()">＋ 添加</button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="ios-filter-section-title">对比起点与智能防误报规则</div>
+          <div class="ios-filter-card">
+            <div class="ios-switch-row" style="padding-bottom:8px;">
+              <div>
+                <div class="ios-switch-label">将当前区域设为新起点</div>
+                <div class="ios-switch-desc">把所选区域当前状态存为最新基准，翻篇之前的临时改动</div>
+              </div>
+              <button type="button" class="ios-baseline-btn" onclick="triggerResetBaselineFromModal()">设为新起点</button>
+            </div>
+            <label class="ios-switch-row">
+              <div>
+                <div class="ios-switch-label">自动过滤演示假数据文字</div>
+                <div class="ios-switch-desc">跳过超过12字长段落、纯数字、金额、手机号、时间等假数据</div>
+              </div>
+              <input type="checkbox" class="ios-toggle-input" id="chkFilterDemoText">
+            </label>
+            <label class="ios-switch-row">
+              <div>
+                <div class="ios-switch-label">自动过滤 &lt;= 1px 拖拽微调</div>
+                <div class="ios-switch-desc">跳过间距与内边距 &lt;= 1px 的手抖对齐误差</div>
+              </div>
+              <input type="checkbox" class="ios-toggle-input" id="chkFilterMicroSpacing">
+            </label>
+            <label class="ios-switch-row">
+              <div>
+                <div class="ios-switch-label">子组件内部样式</div>
+                <div class="ios-switch-desc">默认关闭（业务页仅检测短文案与整个实例增删，不报母组件继承样式）</div>
+              </div>
+              <input type="checkbox" class="ios-toggle-input" id="chkInstanceInternalStyle">
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <div class="ios-filter-section-title">自定义检测属性开关</div>
+          <div class="ios-filter-card">
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">文字（界面有效短文案改动）</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatText">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">字号</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatFontSize">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">粗细</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatFontWeight">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">颜色（自动忽略图片填充变化）</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatColor">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">圆角</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatCorner">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">边框</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatStroke">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">间距</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatSpacing">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">位置与尺寸（默认关闭）</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatPositionAndSize">
+            </label>
+            <label class="ios-switch-row">
+              <span class="ios-switch-label">组件状态与增删</span>
+              <input type="checkbox" class="ios-toggle-input" id="chkCatCompState">
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="ios-sheet-footer">
+        <button class="ios-pill-btn" type="button" onclick="resetDefaultFilterRules()">恢复默认</button>
+        <div style="display:flex; gap:8px;">
+          <button class="ios-pill-btn" type="button" onclick="closeFilterModal()">取消</button>
+          <button class="ios-primary-submit-btn" type="button" style="height:32px; padding:0 16px; font-size:12px;" onclick="saveFilterModal()">保存生效</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 需求五：极简双纯图标最小化模式 (86x40px，两个正圆按钮 + 分析中外框顶部顺时针发光进度圈) ========== -->
+  <div class="mini-container">
+    <button type="button" class="mini-icon-analyze-btn" id="miniAnalyzeSelectionBtn" onclick="triggerMiniSelectionAnalysis()" title="分析当前选中区域并展开">
+      <svg class="mini-progress-ring" viewBox="0 0 38 38">
+        <defs>
+          <linearGradient id="miniGlowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FFE66D" />
+            <stop offset="50%" stop-color="#FF9500" />
+            <stop offset="100%" stop-color="#FF5E3A" />
+          </linearGradient>
+        </defs>
+        <circle class="mini-progress-ring-track" cx="19" cy="19" r="16"></circle>
+        <circle class="mini-progress-ring-arc" id="miniProgressRingArc" cx="19" cy="19" r="16"></circle>
+      </svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+    </button>
+    <button type="button" class="mini-restore-btn" onclick="exitMiniMode()" title="展开完整窗口">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+    </button>
+  </div>
+
+  <!-- ========== 右下角高透 iOS 26/27 液态玻璃胶囊导航栏（默认展开，点最下方圆钮收起，移到右边缘自动滑出） ========== -->
+  <aside class="ios-right-liquid-rail" id="rightLiquidGlassRail">
+    <div class="ios-liquid-bottom-stack" id="liquidBottomStack" onmouseenter="onLiquidStackMouseEnter()" onmouseleave="onLiquidStackMouseLeave()">
+      <!-- 切换到【开发跟进】时叠在主导航正上方的竖排子胶囊（待改 / 已完，无角标） -->
+      <div class="ios-liquid-capsule ios-followup-sub-capsule" id="followUpVerticalDock">
+        <button type="button" class="ios-liquid-btn active" id="vDockActiveBtn" onclick="switchFollowUpSubTab('active')" title="查看待修改项">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
+          <span class="ios-liquid-btn-label">待改</span>
+        </button>
+        <button type="button" class="ios-liquid-btn" id="vDockDoneBtn" onclick="switchFollowUpSubTab('completed')" title="查看已完成项">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          <span class="ios-liquid-btn-label">已完</span>
+        </button>
+      </div>
+
+      <!-- 主导航竖排胶囊（待打标 / 开发跟进 / 修改日志，无角标） -->
+      <div class="ios-liquid-capsule" id="mainNavCapsule" role="tablist">
+        <button type="button" class="ios-liquid-btn active" id="tabPending" onclick="switchView('pending')" title="待打标改动列表">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+          <span class="ios-liquid-btn-label">待标</span>
+        </button>
+        <button type="button" class="ios-liquid-btn" id="tabFollowUp" onclick="switchView('followUp')" title="开发跟进列表">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span class="ios-liquid-btn-label">跟进</span>
+        </button>
+        <button type="button" class="ios-liquid-btn" id="tabLogs" onclick="switchView('logs')" title="历史修改日志">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          <span class="ios-liquid-btn-label">日志</span>
+        </button>
+      </div>
+
+      <!-- 最下方独立液态玻璃圆形纯Icon「收起」按钮（点击后收进右边缘，移到右边缘再次自动展开） -->
+      <button type="button" class="ios-liquid-collapse-orb" onclick="collapseLiquidStack(event)" title="收起导航栏到右侧边缘">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ========== 鼠标右键菜单 (iOS Context Menu) ========== -->
+  <div class="ios-context-menu" id="iosContextMenu"></div>
+
+  <div class="resize-handle resize-handle-l" id="handleL"></div>
+  <div class="resize-handle resize-handle-r" id="handleR"></div>
+  <div class="resize-handle resize-handle-b" id="handleB"></div>
+  <div class="resize-handle resize-handle-bl" id="handleBL"></div>
+  <div class="resize-handle resize-handle-br" id="handleBR"></div>
+
+  <script>
+    let currentView = 'pending';
+    let pendingGroupMode = 'module'; // 'module' (按大模块) | 'category' (按属性分类)
+    let followUpSubTab = 'active'; // 'active' (待改) | 'completed' (已完)
+    let isAnalyzing = false;
+    let isAnalysisPaused = false;
+    let isMiniMode = false;
+    let toastTimer = null;
+    let isLiquidStackCollapsed = false;
+    let liquidCollapseLock = false;
+
+    function collapseLiquidStack(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      isLiquidStackCollapsed = true;
+      liquidCollapseLock = true;
+      document.body.classList.add('nav-dock-collapsed');
+      const stack = document.getElementById('liquidBottomStack');
+      if (stack) stack.classList.add('is-collapsed');
+      setTimeout(() => {
+        liquidCollapseLock = false;
+      }, 380);
+    }
+
+    function onLiquidStackMouseEnter() {
+      if (liquidCollapseLock) return;
+      if (isLiquidStackCollapsed) {
+        isLiquidStackCollapsed = false;
+        document.body.classList.remove('nav-dock-collapsed');
+        const stack = document.getElementById('liquidBottomStack');
+        if (stack) stack.classList.remove('is-collapsed');
+      }
+    }
+
+    function onLiquidStackMouseLeave() {
+      liquidCollapseLock = false;
+    }
+
+    let phraseMemory = {
+      recentManualPhrases: [],
+      categoryPrefixMap: {},
+      updatedAt: 0
+    };
+
+    let analysisProgress = {
+      percent: 0,
+      currentIndex: 0,
+      totalScreens: 0,
+      screenName: '正在初始化扫描...'
+    };
+
+    let selectionSummary = {
+      count: 0,
+      firstNodeName: ''
+    };
+
+    // 记录折叠状态 (groupKey -> boolean, true 表示已折叠)
+    const collapsedGroupMap = new Map();
+
     let appState = {
       pendingItems: [],
       followUpItems: [],
       logItems: [],
+      lastSelectedScreenIds: [],
+      lastAnalysisSummary: null
     };
-    let isEditingInput = false;
-    let toastTimer = null;
 
-    const tabButtons = document.querySelectorAll('.ios-segment-btn');
-    const pendingCountBadge = document.getElementById('pendingCountBadge');
-    const followUpCountBadge = document.getElementById('followUpCountBadge');
-    const manualTagBtn = document.getElementById('manualTagBtn');
-    const contentContainer = document.getElementById('contentContainer');
-    const bottomBar = document.getElementById('bottomBar');
-    const submitTagBtn = document.getElementById('submitTagBtn');
-    const submitBtnText = document.getElementById('submitBtnText');
-    const toastEl = document.getElementById('toastEl');
+    const DEFAULT_BLOCKED_KEYWORDS = [
+      '状态栏',
+      'Home指示器',
+      '底部TabBar',
+      '底部tabbar',
+      '顶部导航栏',
+      '导航栏',
+      '导航条',
+      '遮罩',
+      '背景遮罩',
+      '键盘'
+    ];
 
-    function showToast(msg) {
-      if (!msg) return;
-      toastEl.textContent = msg;
-      toastEl.classList.add('visible');
+    let filterRules = {
+      blockedKeywords: [...DEFAULT_BLOCKED_KEYWORDS],
+      enableText: true,
+      enableFontSize: true,
+      enableFontWeight: true,
+      enableColor: true,
+      enableCornerRadius: true,
+      enableBorder: true,
+      enableSpacing: true,
+      enableComponentState: true,
+      enablePositionAndSize: false,
+      checkInstanceInternalStyle: true,
+      filterDemoMockText: true,
+      filterMicroSpacing: true
+    };
+    let editingKeywords = [];
+
+    function formatUiShortTime(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const m = s.match(/^(?:20)?(\d{2})[-./](\d{1,2})[-./](\d{1,2})\s+(\d{1,2}:\d{2})/);
+      if (m) {
+        return `${m[1]}.${m[2].padStart(2, '0')}.${m[3].padStart(2, '0')} ${m[4]}`;
+      }
+      return s;
+    }
+
+    let catalog = {
+      pages: [],
+      currentPageScreenIds: [],
+      selectionScreens: []
+    };
+    let currentPageId = '';
+    let currentPageName = '';
+
+    let selectedScreenIdSet = new Set();
+    let focusedPageId = '';
+    let focusedSectionId = '';
+
+    function showIosToast(message) {
+      const toast = document.getElementById('iosToast');
+      if (!toast) return;
+      toast.textContent = message || '操作成功';
+      toast.classList.add('show');
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
-        toastEl.classList.remove('visible');
-      }, 2600);
+        toast.classList.remove('show');
+      }, 1800);
     }
 
-    function escapeHtml(str) {
-      return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    function updateHeaderAndBottomBar() {
-      const pendingTotal = appState.pendingItems.length;
-      const pendingChecked = appState.pendingItems.filter((i) => i.checked).length;
-      const uncompletedFollowUp = appState.followUpItems.filter((i) => !i.completed).length;
-
-      pendingCountBadge.textContent = pendingTotal > 0 ? String(pendingTotal) : '';
-      followUpCountBadge.textContent = uncompletedFollowUp > 0 ? String(uncompletedFollowUp) : '';
-
-      // 【重要规范】：底部主按钮区域仅在【待打标】视图且存在待提交项时显示；切换到【开发跟进】和【修改日志】时彻底收起隐藏
-      if (currentTab === 'pending' && pendingTotal > 0) {
-        bottomBar.classList.add('visible');
-        submitTagBtn.disabled = pendingChecked === 0;
-        submitBtnText.textContent =
-          pendingChecked > 0 ? `提交并打标（${pendingChecked}）` : '请勾选要提交的改动项';
-      } else {
-        bottomBar.classList.remove('visible');
-      }
-    }
-
-    function renderView() {
-      updateHeaderAndBottomBar();
-
-      // 若用户正在原位输入框中打字，避免后台定时扫描打断光标
-      if (isEditingInput) return;
-
-      contentContainer.innerHTML = '';
-
-      if (currentTab === 'pending') {
-        renderPendingTab();
-      } else if (currentTab === 'followup') {
-        renderFollowUpTab();
-      } else if (currentTab === 'logs') {
-        renderLogsTab();
-      }
-    }
-
-    /**
-     * 视图一：【待打标】
-     */
-    function renderPendingTab() {
-      const items = appState.pendingItems;
-      if (items.length === 0) {
-        contentContainer.innerHTML = `
-          <div class="ios-state-box">
-            <div class="ios-state-icon">${SVG_EMPTY_CHECK}</div>
-            <div class="ios-state-title">当前没有待打标的改动</div>
-            <div class="ios-state-desc">你在画布上修改文字、颜色、字号或尺寸后，这里会自动识别并列出来</div>
-          </div>
-        `;
-        return;
-      }
-
-      const card = document.createElement('div');
-      card.className = 'ios-group-card';
-
-      for (const item of items) {
-        const row = document.createElement('div');
-        row.className = 'ios-row';
-
-        // 左侧：20×20px 苹果圆形回弹对勾框
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'ios-checkbox';
-        checkbox.checked = Boolean(item.checked);
-        checkbox.addEventListener('change', () => {
-          item.checked = checkbox.checked;
-          updateHeaderAndBottomBar();
-          parent.postMessage(
-            {
-              pluginMessage: {
-                type: 'TOGGLE_PENDING_CHECK',
-                itemId: item.id,
-                checked: checkbox.checked,
-              },
-            },
-            '*'
-          );
-        });
-
-        // 中间：点击直接原位改字的改动说明 + 所属设计图·对象名 + YYYY-MM-DD HH:mm
-        const body = document.createElement('div');
-        body.className = 'ios-row-body';
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'ios-inline-input';
-        input.value = item.description;
-        input.title = '点击可直接修改改动说明';
-        input.addEventListener('focus', () => {
-          isEditingInput = true;
-        });
-        input.addEventListener('blur', () => {
-          isEditingInput = false;
-          const val = input.value.trim();
-          if (val && val !== item.description) {
-            item.description = val;
-            parent.postMessage(
-              {
-                pluginMessage: {
-                  type: 'EDIT_PENDING_DESC',
-                  itemId: item.id,
-                  description: val,
-                },
-              },
-              '*'
-            );
-          } else {
-            input.value = item.description;
+    function updateMiniButtonText() {
+      const analyzeBtn = document.getElementById('miniAnalyzeSelectionBtn');
+      const ringArc = document.getElementById('miniProgressRingArc');
+      if (!analyzeBtn) return;
+      analyzeBtn.classList.toggle('analyzing', isAnalyzing);
+      if (isAnalyzing) {
+        const pct = Math.min(100, Math.max(0, analysisProgress.percent || 0));
+        const circumference = 100.53;
+        if (analysisProgress.totalScreens > 1 && pct > 0) {
+          analyzeBtn.classList.remove('sweep-loop');
+          if (ringArc) {
+            ringArc.style.strokeDashoffset = String(circumference * (1 - pct / 100));
           }
-        });
-        input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            input.blur();
+        } else {
+          analyzeBtn.classList.add('sweep-loop');
+          if (ringArc) {
+            ringArc.style.strokeDashoffset = '';
           }
-        });
-
-        const meta = document.createElement('div');
-        meta.className = 'ios-meta-line';
-        meta.innerHTML = `
-          <span class="ios-meta-target" title="${escapeHtml(
-            item.screenName + ' · ' + item.targetNodeName
-          )}">${escapeHtml(item.screenName)} · ${escapeHtml(item.targetNodeName)}</span>
-          <span class="ios-meta-time">${escapeHtml(item.timestamp)}</span>
-        `;
-
-        body.appendChild(input);
-        body.appendChild(meta);
-
-        // 若是公共组件多图联动（候选位置 > 1），提供轻量位置切换器
-        if (Array.isArray(item.candidates) && item.candidates.length > 1) {
-          const selectEl = document.createElement('select');
-          selectEl.className = 'ios-candidate-select';
-          selectEl.title = '该公共组件影响了多张设计图，可点此指定把备注打在哪一处位置上';
-          for (const cand of item.candidates) {
-            const opt = document.createElement('option');
-            opt.value = cand.nodeId;
-            opt.selected = cand.nodeId === item.targetNodeId;
-            opt.textContent = `联动 ${item.candidates.length} 处 · 打在：${cand.screenName} / ${cand.nodeName}`;
-            selectEl.appendChild(opt);
-          }
-          selectEl.addEventListener('change', () => {
-            parent.postMessage(
-              {
-                pluginMessage: {
-                  type: 'SELECT_PENDING_CANDIDATE',
-                  itemId: item.id,
-                  nodeId: selectEl.value,
-                },
-              },
-              '*'
-            );
-          });
-          body.appendChild(selectEl);
         }
-
-        // 右侧：轻量 SVG 小图标（「定位」与「忽略」）
-        const actions = document.createElement('div');
-        actions.className = 'ios-row-actions';
-
-        const locateBtn = document.createElement('button');
-        locateBtn.type = 'button';
-        locateBtn.className = 'ios-icon-btn';
-        locateBtn.title = '在画布中定位该对象';
-        locateBtn.innerHTML = SVG_LOCATE;
-        locateBtn.addEventListener('click', () => {
-          parent.postMessage(
-            {
-              pluginMessage: {
-                type: 'LOCATE_NODE',
-                nodeId: item.targetNodeId,
-              },
-            },
-            '*'
-          );
-        });
-
-        const ignoreBtn = document.createElement('button');
-        ignoreBtn.type = 'button';
-        ignoreBtn.className = 'ios-icon-btn ignore-btn';
-        ignoreBtn.title = '忽略此项改动（直接并入基准）';
-        ignoreBtn.innerHTML = SVG_IGNORE;
-        ignoreBtn.addEventListener('click', () => {
-          parent.postMessage(
-            {
-              pluginMessage: {
-                type: 'IGNORE_PENDING_ITEM',
-                itemId: item.id,
-              },
-            },
-            '*'
-          );
-        });
-
-        actions.appendChild(locateBtn);
-        actions.appendChild(ignoreBtn);
-
-        row.appendChild(checkbox);
-        row.appendChild(body);
-        row.appendChild(actions);
-        card.appendChild(row);
-      }
-
-      contentContainer.appendChild(card);
-    }
-
-    /**
-     * 视图二：【开发跟进】
-     */
-    function renderFollowUpTab() {
-      const items = appState.followUpItems;
-      if (items.length === 0) {
-        contentContainer.innerHTML = `
-          <div class="ios-state-box">
-            <div class="ios-state-icon">${SVG_EMPTY_CHECK}</div>
-            <div class="ios-state-title">暂无待开发跟进的记录</div>
-            <div class="ios-state-desc">在【待打标】提交或点击右上角「＋ 手动打标」后，记录会出现在这里；打勾确认改完满 1 天后会自动清理</div>
-          </div>
-        `;
+        analyzeBtn.title = `分析中 (${analysisProgress.currentIndex}/${analysisProgress.totalScreens})`;
         return;
       }
-
-      const card = document.createElement('div');
-      card.className = 'ios-group-card';
-
-      for (const item of items) {
-        const row = document.createElement('div');
-        row.className = 'ios-row';
-
-        // 左侧：圆形对勾（打勾立撤画布备注，取消对勾恢复画布备注）
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'ios-checkbox completed-green';
-        checkbox.checked = Boolean(item.completed);
-        checkbox.title = item.completed
-          ? '已改完（取消勾选可重新把备注挂回画布）'
-          : '打勾确认开发已改完（将自动撤除画布上的备注）';
-        checkbox.addEventListener('change', () => {
-          parent.postMessage(
-            {
-              pluginMessage: {
-                type: 'TOGGLE_FOLLOWUP_COMPLETED',
-                itemId: item.id,
-                completed: checkbox.checked,
-              },
-            },
-            '*'
-          );
-        });
-
-        // 中间：支持提交后直接原位改字，同步更新画布备注与修改日志
-        const body = document.createElement('div');
-        body.className = 'ios-row-body';
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'ios-inline-input ' + (item.completed ? 'completed-text' : '');
-        input.value = item.description;
-        input.title = '点击可直接修改说明文字（自动同步画布备注与修改日志）';
-        input.addEventListener('focus', () => {
-          isEditingInput = true;
-        });
-        input.addEventListener('blur', () => {
-          isEditingInput = false;
-          const val = input.value.trim();
-          if (val && val !== item.description) {
-            item.description = val;
-            parent.postMessage(
-              {
-                pluginMessage: {
-                  type: 'EDIT_FOLLOWUP_DESC',
-                  itemId: item.id,
-                  description: val,
-                },
-              },
-              '*'
-            );
-          } else {
-            input.value = item.description;
-          }
-        });
-        input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            input.blur();
-          }
-        });
-
-        const meta = document.createElement('div');
-        meta.className = 'ios-meta-line';
-        meta.innerHTML = `
-          <span class="ios-meta-target" title="${escapeHtml(
-            item.screenName + ' · ' + item.targetNodeName
-          )}">${escapeHtml(item.screenName)} · ${escapeHtml(item.targetNodeName)}</span>
-          <span class="ios-meta-time">${escapeHtml(item.timestamp)}</span>
-        `;
-
-        body.appendChild(input);
-        body.appendChild(meta);
-
-        // 右侧：仅保留轻量「定位」图标
-        const actions = document.createElement('div');
-        actions.className = 'ios-row-actions';
-
-        const locateBtn = document.createElement('button');
-        locateBtn.type = 'button';
-        locateBtn.className = 'ios-icon-btn';
-        locateBtn.title = '在画布中定位该对象';
-        locateBtn.innerHTML = SVG_LOCATE;
-        locateBtn.addEventListener('click', () => {
-          parent.postMessage(
-            {
-              pluginMessage: {
-                type: 'LOCATE_NODE',
-                nodeId: item.targetNodeId,
-              },
-            },
-            '*'
-          );
-        });
-
-        actions.appendChild(locateBtn);
-
-        row.appendChild(checkbox);
-        row.appendChild(body);
-        row.appendChild(actions);
-        card.appendChild(row);
+      analyzeBtn.classList.remove('sweep-loop');
+      if (ringArc) {
+        ringArc.style.strokeDashoffset = '100.53';
       }
-
-      contentContainer.appendChild(card);
+      if (!selectionSummary || selectionSummary.count === 0) {
+        analyzeBtn.title = '分析当前选中对象或上次区域';
+      } else if (selectionSummary.count === 1) {
+        analyzeBtn.title = `点击分析「${selectionSummary.firstNodeName || '选中对象'}」`;
+      } else {
+        analyzeBtn.title = `点击分析已选 ${selectionSummary.count} 个对象`;
+      }
     }
 
-    /**
-     * 视图三：【修改日志】
-     */
-    function renderLogsTab() {
-      const items = appState.logItems;
-      if (items.length === 0) {
-        contentContainer.innerHTML = `
-          <div class="ios-state-box">
-            <div class="ios-state-icon">${SVG_EMPTY_LOG}</div>
-            <div class="ios-state-title">暂无修改日志记录</div>
-            <div class="ios-state-desc">所有已提交和手动打标的记录都会按时间保存在这里；已确认改完的内容存满 1 周后会自动清除</div>
-          </div>
-        `;
-        return;
-      }
-
-      const card = document.createElement('div');
-      card.className = 'ios-group-card';
-
-      for (const item of items) {
-        const row = document.createElement('div');
-        row.className = 'ios-row';
-        row.style.paddingLeft = '14px';
-
-        const body = document.createElement('div');
-        body.className = 'ios-row-body';
-
-        const titleLine = document.createElement('div');
-        titleLine.style.display = 'flex';
-        titleLine.style.alignItems = 'center';
-        titleLine.style.gap = '6px';
-
-        const statusPill = document.createElement('span');
-        statusPill.className = 'ios-status-pill ' + (item.completed ? 'done' : 'pending');
-        statusPill.textContent = item.completed ? '已改完' : '跟进中';
-
-        const descSpan = document.createElement('span');
-        descSpan.style.fontSize = '13px';
-        descSpan.style.fontWeight = '500';
-        descSpan.style.color = item.completed ? 'var(--ios-text-secondary)' : 'var(--ios-text-primary)';
-        descSpan.textContent = item.description;
-
-        titleLine.appendChild(statusPill);
-        titleLine.appendChild(descSpan);
-
-        const meta = document.createElement('div');
-        meta.className = 'ios-meta-line';
-        meta.innerHTML = `
-          <span class="ios-meta-target" title="${escapeHtml(
-            item.screenName + ' · ' + item.targetNodeName
-          )}">${escapeHtml(item.screenName)} · ${escapeHtml(item.targetNodeName)}</span>
-          <span class="ios-meta-time">${escapeHtml(item.timestamp)}</span>
-        `;
-
-        body.appendChild(titleLine);
-        body.appendChild(meta);
-
-        const actions = document.createElement('div');
-        actions.className = 'ios-row-actions';
-
-        const locateBtn = document.createElement('button');
-        locateBtn.type = 'button';
-        locateBtn.className = 'ios-icon-btn';
-        locateBtn.title = '在画布中定位该对象';
-        locateBtn.innerHTML = SVG_LOCATE;
-        locateBtn.addEventListener('click', () => {
-          parent.postMessage(
-            {
-              pluginMessage: {
-                type: 'LOCATE_NODE',
-                nodeId: item.targetNodeId,
-              },
-            },
-            '*'
-          );
-        });
-
-        actions.appendChild(locateBtn);
-
-        row.appendChild(body);
-        row.appendChild(actions);
-        card.appendChild(row);
-      }
-
-      contentContainer.appendChild(card);
+    function hideContextMenu() {
+      const menu = document.getElementById('iosContextMenu');
+      if (menu) menu.classList.remove('open');
     }
 
-    // 顶部三段式胶囊导航切换
-    tabButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const targetTab = btn.getAttribute('data-tab');
-        if (!targetTab || targetTab === currentTab) return;
-        currentTab = targetTab;
-        tabButtons.forEach((b) => b.classList.toggle('active', b === btn));
-        renderView();
+    function openContextMenu(e, items) {
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = document.getElementById('iosContextMenu');
+      if (!menu) return;
+      menu.innerHTML = '';
+      items.forEach((entry) => {
+        if (entry.divider) {
+          const div = document.createElement('div');
+          div.className = 'ios-ctx-divider';
+          menu.appendChild(div);
+          return;
+        }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-ctx-item' + (entry.danger ? ' danger' : '');
+        btn.innerHTML = entry.labelHtml;
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          hideContextMenu();
+          if (typeof entry.onClick === 'function') entry.onClick();
+        };
+        menu.appendChild(btn);
       });
+      menu.classList.add('open');
+      const rect = menu.getBoundingClientRect();
+      const maxX = Math.max(8, window.innerWidth - (rect.width || 210) - 8);
+      const maxY = Math.max(8, window.innerHeight - (rect.height || 150) - 8);
+      menu.style.left = Math.min(e.clientX, maxX) + 'px';
+      menu.style.top = Math.min(e.clientY, maxY) + 'px';
+    }
+
+    window.addEventListener('click', () => hideContextMenu());
+    window.addEventListener('scroll', () => hideContextMenu(), true);
+
+    function attachPhraseSuggestBar(mainContainer, inputEl, onSelectPhrase) {
+      inputEl.addEventListener('focus', () => {
+        const phrases = (phraseMemory && Array.isArray(phraseMemory.recentManualPhrases))
+          ? phraseMemory.recentManualPhrases.slice(0, 5)
+          : [];
+        if (phrases.length === 0) return;
+        let bar = mainContainer.querySelector('.ios-phrase-suggest-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'ios-phrase-suggest-bar';
+          const hint = document.createElement('span');
+          hint.style.fontSize = '10px';
+          hint.style.color = 'var(--ios-secondary)';
+          hint.textContent = '常用语:';
+          bar.appendChild(hint);
+          phrases.forEach((ph) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'ios-phrase-chip';
+            chip.textContent = ph;
+            chip.title = `点击填入：${ph}`;
+            chip.onmousedown = (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              onSelectPhrase(ph);
+            };
+            bar.appendChild(chip);
+          });
+          mainContainer.insertBefore(bar, inputEl.nextSibling);
+        }
+      });
+      inputEl.addEventListener('blur', () => {
+        const bar = mainContainer.querySelector('.ios-phrase-suggest-bar');
+        if (bar) bar.remove();
+      });
+    }
+
+    function autoResizeTextarea(el) {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = Math.max(22, el.scrollHeight) + 'px';
+    }
+
+    window.addEventListener('load', () => {
+      parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
+      setupWindowResizeHandlers();
     });
 
-    // 右上角「＋ 手动打标」点击
-    manualTagBtn.addEventListener('click', () => {
-      parent.postMessage(
-        {
-          pluginMessage: {
-            type: 'MANUAL_TAG_FROM_SELECTION',
-          },
-        },
-        '*'
-      );
-    });
-
-    // 底部唯一主按钮「提交并打标」点击
-    submitTagBtn.addEventListener('click', () => {
-      submitTagBtn.disabled = true;
-      parent.postMessage(
-        {
-          pluginMessage: {
-            type: 'SUBMIT_PENDING_ITEMS',
-          },
-        },
-        '*'
-      );
-    });
-
-    // 接收来自主线程的消息
-    window.onmessage = (event) => {
-      const msg = event.data && event.data.pluginMessage;
+    window.addEventListener('message', (event) => {
+      const msg = event.data.pluginMessage;
       if (!msg) return;
 
+      if (msg.type === 'INIT_READY') {
+        currentPageId = msg.currentPageId;
+        currentPageName = msg.currentPageName;
+        catalog = msg.catalog || catalog;
+        appState = msg.state || appState;
+        if (msg.filterRules) {
+          filterRules = msg.filterRules;
+        }
+        if (msg.selectionSummary) {
+          selectionSummary = msg.selectionSummary;
+        }
+        if (msg.phraseMemory) {
+          phraseMemory = msg.phraseMemory;
+        }
+
+        const initialIds = (appState.lastSelectedScreenIds && appState.lastSelectedScreenIds.length > 0)
+          ? appState.lastSelectedScreenIds
+          : catalog.currentPageScreenIds;
+        selectedScreenIdSet = new Set(initialIds);
+
+        focusedPageId = currentPageId;
+        updateUI();
+        return;
+      }
+
+      if (msg.type === 'FILTER_RULES_UPDATED') {
+        if (msg.filterRules) filterRules = msg.filterRules;
+        if (msg.state) appState = msg.state;
+        if (msg.toastMessage) {
+          showIosToast(msg.toastMessage);
+        }
+        updateUI();
+        return;
+      }
+
+      if (msg.type === 'CATALOG_UPDATED') {
+        currentPageId = msg.currentPageId;
+        currentPageName = msg.currentPageName;
+        catalog = msg.catalog || catalog;
+        renderAreaSelectorColumns();
+        updateSelectionBanner();
+        return;
+      }
+
+      if (msg.type === 'PAGE_SECTIONS_LOADED') {
+        const page = catalog.pages.find(p => p.id === msg.pageId);
+        if (page) {
+          page.isLoaded = true;
+          page.sections = msg.sections || [];
+          renderAreaSelectorColumns();
+        }
+        return;
+      }
+
+      if (msg.type === 'SELECTION_SCREENS_UPDATED') {
+        catalog.selectionScreens = msg.selectionScreens || [];
+        if (msg.selectionSummary) {
+          selectionSummary = msg.selectionSummary;
+        }
+        updateSelectionBanner();
+        updateMiniButtonText();
+        if (currentView === 'pending' && !isAnalyzing) {
+          renderMainContent();
+        }
+        return;
+      }
+
       if (msg.type === 'STATE_UPDATED') {
-        appState = msg.state || { pendingItems: [], followUpItems: [], logItems: [] };
-        renderView();
+        appState = msg.state || appState;
+        if (msg.phraseMemory) phraseMemory = msg.phraseMemory;
+        if (msg.toastMessage) showIosToast(msg.toastMessage);
+        updateUI();
+        return;
+      }
+
+      if (msg.type === 'TOAST_HINT') {
+        if (msg.message) showIosToast(msg.message);
+        return;
+      }
+
+      if (msg.type === 'TAG_SUBMIT_SUCCESS') {
+        appState = msg.state || appState;
+        showIosToast(msg.message || '打标成功');
+        updateUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_STARTED') {
+        isAnalyzing = true;
+        isAnalysisPaused = false;
+        analysisProgress = {
+          percent: 0,
+          currentIndex: 0,
+          totalScreens: msg.totalScreens || 1,
+          screenName: '正在初始化扫描...'
+        };
+        updateProgressUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_PROGRESS') {
+        isAnalyzing = true;
+        if (typeof msg.paused === 'boolean') {
+          isAnalysisPaused = msg.paused;
+        }
+        analysisProgress = {
+          percent: Math.min(100, Math.max(0, msg.percent || 0)),
+          currentIndex: msg.currentIndex || 0,
+          totalScreens: msg.totalScreens || 1,
+          screenName: msg.screenName || ''
+        };
+        updateProgressUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_PAUSED_STATE') {
+        isAnalysisPaused = Boolean(msg.paused);
+        updateProgressUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_PAUSED') {
+        isAnalysisPaused = true;
+        updateProgressUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_RESUMED') {
+        isAnalysisPaused = false;
+        updateProgressUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_CANCELLED') {
+        isAnalyzing = false;
+        isAnalysisPaused = false;
+        if (msg.state) appState = msg.state;
+        if (msg.autoExpandFromMini) {
+          isMiniMode = false;
+          document.body.classList.remove('mini-mode');
+        }
+        updateUI();
+        showIosToast('已取消本次分析');
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_FINISHED') {
+        isAnalyzing = false;
+        isAnalysisPaused = false;
+        appState = msg.state || appState;
+        if (msg.autoExpandFromMini) {
+          isMiniMode = false;
+          document.body.classList.remove('mini-mode');
+          currentView = 'pending';
+          document.getElementById('tabPending').classList.add('active');
+          document.getElementById('tabFollowUp').classList.remove('active');
+          document.getElementById('tabLogs').classList.remove('active');
+        }
+        updateUI();
+        return;
+      }
+
+      if (msg.type === 'ANALYSIS_ERROR') {
+        isAnalyzing = false;
+        isAnalysisPaused = false;
+        updateUI();
+        showIosToast(msg.message || '分析遇到问题');
         return;
       }
 
       if (msg.type === 'MANUAL_TAG_SUCCESS') {
         appState = msg.state || appState;
-        // 手动打标成功后自动切换到【开发跟进】视图让用户直观看到收录结果
-        currentTab = 'followup';
-        tabButtons.forEach((b) =>
-          b.classList.toggle('active', b.getAttribute('data-tab') === 'followup')
-        );
-        renderView();
-        showToast('已收录到「开发跟进」与「修改日志」');
+        if (msg.phraseMemory) phraseMemory = msg.phraseMemory;
+        showIosToast('已学习你的备注习惯并完成打标');
+        currentView = 'followUp';
+        followUpSubTab = 'active';
+        document.getElementById('tabPending').classList.remove('active');
+        document.getElementById('tabFollowUp').classList.add('active');
+        document.getElementById('tabLogs').classList.remove('active');
+        updateUI();
         return;
       }
+    });
 
-      if (msg.type === 'TOAST_HINT') {
-        showToast(msg.message);
-        return;
+    function updateProgressUI() {
+      updateMiniButtonText();
+
+      // 场景 B：已有待打标改动列表时，显示顶部悬浮进度横条
+      const banner = document.getElementById('floatingProgressBanner');
+      if (isAnalyzing && currentView === 'pending' && appState.pendingItems.length > 0) {
+        banner.classList.add('show');
+        document.getElementById('fpbBarFill').style.width = `${analysisProgress.percent}%`;
+        document.getElementById('fpbNums').textContent = `${analysisProgress.currentIndex}/${analysisProgress.totalScreens}`;
+        document.getElementById('fpbScreenName').textContent = analysisProgress.screenName || '正在扫描...';
+        document.getElementById('fpbPauseBtn').textContent = isAnalysisPaused ? '继续' : '暂停';
+      } else {
+        banner.classList.remove('show');
       }
 
-      if (msg.type === 'ERROR') {
-        contentContainer.innerHTML = `
-          <div class="ios-state-box">
-            <div class="ios-state-icon">${SVG_ERROR}</div>
-            <div class="ios-state-title">读取设计图时遇到问题</div>
-            <div class="ios-state-desc">${escapeHtml(msg.message || '请稍后重试')}</div>
+      // 场景 A：没有待打标改动列表时，原地更新或渲染居中的分析进度卡片
+      if (isAnalyzing && currentView === 'pending' && appState.pendingItems.length === 0) {
+        const cardTitle = document.getElementById('progressCardTitle');
+        const cardFill = document.getElementById('progressCardBarFill');
+        const cardScreen = document.getElementById('progressCardScreen');
+        const cardPauseBtn = document.getElementById('progressCardPauseBtn');
+        if (cardTitle && cardFill && cardScreen && cardPauseBtn) {
+          cardTitle.textContent = `正在分析 (${analysisProgress.currentIndex} / ${analysisProgress.totalScreens})`;
+          cardFill.style.width = `${analysisProgress.percent}%`;
+          cardScreen.textContent = analysisProgress.screenName || '正在扫描...';
+          cardPauseBtn.textContent = isAnalysisPaused ? '继续' : '暂停';
+        } else {
+          renderMainContent();
+        }
+      }
+    }
+
+    function togglePauseAnalysis() {
+      if (!isAnalyzing) return;
+      if (isAnalysisPaused) {
+        isAnalysisPaused = false;
+        parent.postMessage({ pluginMessage: { type: 'RESUME_ANALYSIS' } }, '*');
+      } else {
+        isAnalysisPaused = true;
+        parent.postMessage({ pluginMessage: { type: 'PAUSE_ANALYSIS' } }, '*');
+      }
+      updateProgressUI();
+    }
+
+    function cancelAnalysis() {
+      if (!isAnalyzing) return;
+      parent.postMessage({ pluginMessage: { type: 'CANCEL_ANALYSIS' } }, '*');
+    }
+
+    function updateUI() {
+      updateMiniButtonText();
+
+      const selCount = (appState.lastSelectedScreenIds && appState.lastSelectedScreenIds.length > 0)
+        ? appState.lastSelectedScreenIds.length
+        : selectedScreenIdSet.size;
+      const areaLabel = document.getElementById('areaDropdownLabel');
+      areaLabel.textContent = `区域 (${selCount}张)`;
+
+      const subBar = document.getElementById('subBarPending');
+      // 仅当【待打标】且列表有内容时才在顶部行内显现列表操作按钮，平时顶部只保留单行「区域、过滤、手动打标、纯图标最小化」
+      const showSubBar = (currentView === 'pending' && appState.pendingItems.length > 0);
+      if (subBar) subBar.classList.toggle('show', showSubBar);
+
+      // 切换到【开发跟进】时，在右下角主导航胶囊正上方叠放一层子胶囊（待改 / 已完）
+      const vDock = document.getElementById('followUpVerticalDock');
+      if (vDock) {
+        if (currentView === 'followUp') {
+          vDock.classList.add('show');
+          document.getElementById('vDockActiveBtn').classList.toggle('active', followUpSubTab === 'active');
+          document.getElementById('vDockDoneBtn').classList.toggle('active', followUpSubTab === 'completed');
+        } else {
+          vDock.classList.remove('show');
+        }
+      }
+
+      // 顶部工具栏按钮位置 100% 固定，根据是否有列表项切换「全选」状态文案
+      const allSelected = appState.pendingItems.length > 0 && appState.pendingItems.every(i => i.checked);
+      const selectAllLabel = document.getElementById('btnSelectAllLabel');
+      if (selectAllLabel) {
+        selectAllLabel.textContent = allSelected ? '取消全选' : '全选';
+      }
+
+      updateProgressUI();
+      renderMainContent();
+
+      const bottomBar = document.getElementById('bottomBar');
+      if (currentView === 'pending') {
+        const checkedCount = appState.pendingItems.filter(i => i.checked).length;
+        document.getElementById('checkedCount').textContent = String(checkedCount);
+        const submitBtnLabel = document.getElementById('submitBtnLabel');
+        if (submitBtnLabel) {
+          submitBtnLabel.textContent = `提交并打标 (已选 ${checkedCount} 项)`;
+        }
+        if (appState.pendingItems.length > 0 && checkedCount > 0) {
+          bottomBar.classList.add('show');
+        } else {
+          bottomBar.classList.remove('show');
+        }
+      } else {
+        bottomBar.classList.remove('show');
+      }
+    }
+
+    function switchView(viewName) {
+      currentView = viewName;
+      document.getElementById('tabPending').classList.toggle('active', viewName === 'pending');
+      document.getElementById('tabFollowUp').classList.toggle('active', viewName === 'followUp');
+      document.getElementById('tabLogs').classList.toggle('active', viewName === 'logs');
+      if (viewName === 'followUp') {
+        // 需求七：切换到【开发跟进】时自动核验画布原生备注是否被手动删掉，若已删则自动同步销账
+        parent.postMessage({ pluginMessage: { type: 'SYNC_FOLLOWUP_STATUS' } }, '*');
+      }
+      updateUI();
+    }
+
+    function switchPendingGroupMode(mode) {
+      pendingGroupMode = mode;
+      document.getElementById('btnModeModule').classList.toggle('active', mode === 'module');
+      document.getElementById('btnModeCategory').classList.toggle('active', mode === 'category');
+      renderMainContent();
+    }
+
+    function renderMainContent() {
+      const container = document.getElementById('mainContent');
+      const prevScrollTop = container ? container.scrollTop : 0;
+      container.innerHTML = '';
+
+      if (currentView === 'pending') {
+        renderPendingView(container);
+      } else if (currentView === 'followUp') {
+        renderFollowUpView(container);
+      } else if (currentView === 'logs') {
+        renderLogsView(container);
+      }
+
+      if (container && prevScrollTop > 0) {
+        container.scrollTop = prevScrollTop;
+      }
+    }
+
+    // ========== 渲染【待打标】：支持选中对象快捷分析 + 「新改动」与「历史待打标」上下分块 ==========
+    function renderPendingView(container) {
+      const hasSelectionOnCanvas =
+        catalog.selectionScreens && catalog.selectionScreens.length > 0;
+      const selScreenCount = hasSelectionOnCanvas ? catalog.selectionScreens.length : 0;
+      const selFirstText =
+        selectionSummary && selectionSummary.firstNodeName
+          ? selectionSummary.firstNodeName.length > 10
+            ? selectionSummary.firstNodeName.slice(0, 10) + '…'
+            : selectionSummary.firstNodeName
+          : `${selScreenCount} 张设计图`;
+
+      if (appState.pendingItems.length === 0) {
+        // 需求一【场景 A】：当首页没有待打标改动（列表为空）且正在分析时，用居中的「分析进度卡片」替换空状态区域
+        if (isAnalyzing) {
+          const wrap = document.createElement('div');
+          wrap.className = 'ios-progress-card-wrap';
+          wrap.innerHTML = `
+            <div class="ios-progress-card">
+              <div class="ios-progress-card-title" id="progressCardTitle">正在分析 (${analysisProgress.currentIndex} / ${analysisProgress.totalScreens})</div>
+              <div class="ios-progress-card-bar-bg">
+                <div class="ios-progress-card-bar-fill" id="progressCardBarFill" style="width:${analysisProgress.percent}%;"></div>
+              </div>
+              <div class="ios-progress-card-screen" id="progressCardScreen">${escapeHtml(analysisProgress.screenName || '正在扫描...')}</div>
+              <div class="ios-progress-card-actions">
+                <button type="button" class="ios-progress-card-btn ios-fpb-btn-pause" id="progressCardPauseBtn" onclick="togglePauseAnalysis()">${isAnalysisPaused ? '继续' : '暂停'}</button>
+                <button type="button" class="ios-progress-card-btn ios-fpb-btn-cancel" onclick="cancelAnalysis()">取消</button>
+              </div>
+            </div>
+          `;
+          container.appendChild(wrap);
+          return;
+        }
+
+        const empty = document.createElement('div');
+        empty.className = 'ios-empty-state';
+
+        const selCount = (appState.lastSelectedScreenIds && appState.lastSelectedScreenIds.length > 0)
+          ? appState.lastSelectedScreenIds.length
+          : selectedScreenIdSet.size;
+
+        let descText = '选中画布对象可直接点击下方按钮分析，也可点击右上角「＋ 手动打标」';
+        if (appState.lastAnalysisSummary) {
+          if (appState.lastAnalysisSummary.newlyBaselinesCount > 0) {
+            descText = `已完成 ${appState.lastAnalysisSummary.newlyBaselinesCount} 张新设计图的首次分析并记录起点，修改画布后再次点击分析即可识别改动。`;
+          } else {
+            descText = `所选区域暂未发现新的设计稿改动，修改画布内容后点击下方按钮即可快速识别。`;
+          }
+        }
+
+        const primaryActionHtml = hasSelectionOnCanvas
+          ? `<button class="ios-empty-btn" onclick="analyzeCurrentSelectionNow()">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+               <span>${selectionSummary && selectionSummary.count === 1 ? `分析当前选中区域（${escapeHtml(selFirstText)}）` : `分析当前选中区域（已选 ${selScreenCount} 张图）`}</span>
+             </button>`
+          : `<button class="ios-empty-btn" onclick="${selCount > 0 ? 'triggerRefreshLastArea()' : 'openAreaSelector()'}">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+               <span>${selCount > 0 ? `分析当前区域（${selCount}张设计图）` : '选择区域并开始分析'}</span>
+             </button>`;
+
+        empty.innerHTML = `
+          <div class="ios-empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          </div>
+          <div class="ios-empty-title">当前没有待打标改动</div>
+          <div class="ios-empty-desc">${descText}</div>
+          ${primaryActionHtml}
+          <div class="ios-empty-secondary-row">
+            <button type="button" class="ios-empty-sec-pill" onclick="openAreaSelector()">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+              <span>切换分析区域 (${selCount}张)</span>
+            </button>
+            <button type="button" class="ios-empty-sec-pill" onclick="triggerResetBaseline()" title="把所选区域当前状态存为最新基准，清空之前试改记录">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+              <span>将当前区域设为新起点</span>
+            </button>
           </div>
         `;
+        container.appendChild(empty);
+        return;
       }
-    };
 
-    // 启动即请求首次自动对比
-    parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
+      // 若已有列表项且当前画布选中了对象，在顶部展示「分析当前选中区域」快捷按钮
+      if (hasSelectionOnCanvas && !isAnalyzing) {
+        const quickBar = document.createElement('div');
+        quickBar.className = 'ios-quick-sel-bar';
+        const barTitle =
+          selectionSummary && selectionSummary.count === 1
+            ? `🎯 分析当前选中区域（${escapeHtml(selFirstText)}）`
+            : `🎯 分析当前选中区域（已选 ${selScreenCount} 张图）`;
+        quickBar.innerHTML = `
+          <span>${barTitle}</span>
+          <span style="font-size:11px; font-weight:500;">立即分析 ➔</span>
+        `;
+        quickBar.onclick = () => analyzeCurrentSelectionNow();
+        container.appendChild(quickBar);
+      }
 
-    // 窗口上下左右四边与四角拖拽缩放逻辑
-    (function initWindowResizeHandles() {
-      const handles = document.querySelectorAll('.resize-handle');
-      handles.forEach((handle) => {
-        handle.addEventListener('pointerdown', (e) => {
+      const newBatchItems = appState.pendingItems.filter(i => i.isNewBatch === true);
+      const historyBatchItems = appState.pendingItems.filter(i => i.isNewBatch !== true);
+
+      if (newBatchItems.length > 0 && historyBatchItems.length > 0) {
+        const newHeader = document.createElement('div');
+        newHeader.className = 'ios-batch-section-title is-new';
+        newHeader.innerHTML = `<span><i class="ios-batch-dot"></i>新改动 (${newBatchItems.length})</span>`;
+        container.appendChild(newHeader);
+        renderPendingItemsBatch(container, newBatchItems, 'new', false);
+
+        const histHeader = document.createElement('div');
+        histHeader.className = 'ios-batch-section-title';
+        histHeader.style.marginTop = '8px';
+        histHeader.innerHTML = `<span><i class="ios-batch-dot"></i>历史待打标 (${historyBatchItems.length})</span>`;
+        container.appendChild(histHeader);
+        renderPendingItemsBatch(container, historyBatchItems, 'hist', true);
+      } else if (newBatchItems.length > 0) {
+        const newHeader = document.createElement('div');
+        newHeader.className = 'ios-batch-section-title is-new';
+        newHeader.innerHTML = `<span><i class="ios-batch-dot"></i>新改动 (${newBatchItems.length})</span>`;
+        container.appendChild(newHeader);
+        renderPendingItemsBatch(container, newBatchItems, 'new', false);
+      } else {
+        const histHeader = document.createElement('div');
+        histHeader.className = 'ios-batch-section-title';
+        histHeader.innerHTML = `<span><i class="ios-batch-dot"></i>历史待打标 (${historyBatchItems.length})</span>`;
+        container.appendChild(histHeader);
+        renderPendingItemsBatch(container, historyBatchItems, 'hist', true);
+      }
+    }
+
+    function renderPendingItemsBatch(container, batchItems, batchPrefix, defaultCollapsed) {
+      // 分组聚类：按大模块 (module) 或按属性分类 (category)
+      const groupMap = new Map();
+
+      if (pendingGroupMode === 'module') {
+        batchItems.forEach((item) => {
+          const gKey = `${batchPrefix}:::${item.screenId}:::${item.moduleId || item.screenId}`;
+          let g = groupMap.get(gKey);
+          if (!g) {
+            g = {
+              key: gKey,
+              title: item.moduleName || item.screenName || '页面大模块',
+              subtitle: item.pageName ? `${item.pageName} · ${item.screenName}` : item.screenName,
+              targetNodeId: item.moduleId || item.targetNodeId,
+              items: [],
+            };
+            groupMap.set(gKey, g);
+          }
+          g.items.push(item);
+        });
+      } else {
+        // 按 8 大分类聚类
+        const catOrder = [
+          '文字内容',
+          '字号大小',
+          '字体粗细',
+          '颜色与透明度',
+          '圆角',
+          '边框与阴影',
+          '间距与排版',
+          '组件状态与增删'
+        ];
+        catOrder.forEach(cat => {
+          const matched = batchItems.filter(i => i.category === cat);
+          if (matched.length > 0) {
+            const gKey = `${batchPrefix}:::${cat}`;
+            groupMap.set(gKey, {
+              key: gKey,
+              title: cat,
+              subtitle: `共 ${matched.length} 项属性调整`,
+              targetNodeId: matched[0].targetNodeId,
+              items: matched,
+            });
+          }
+        });
+      }
+
+      // 渲染分组卡片（「新改动」默认展开直观展示，「历史待打标」默认折叠归拢）
+      groupMap.forEach((group) => {
+        const isCollapsed = collapsedGroupMap.has(group.key)
+          ? collapsedGroupMap.get(group.key) === true
+          : defaultCollapsed;
+        const allChecked = group.items.every(i => i.checked);
+        const someChecked = group.items.some(i => i.checked);
+        const checkClass = allChecked ? ' checked' : someChecked ? ' indeterminate' : '';
+
+        const groupCard = document.createElement('div');
+        groupCard.className = 'ios-group-card' + (isCollapsed ? ' collapsed' : '');
+
+        // 1. 大模块/分类头部
+        const header = document.createElement('div');
+        header.className = 'ios-group-header';
+
+        const hLeft = document.createElement('div');
+        hLeft.className = 'ios-group-header-left';
+
+        // 整组勾选框（带 34x34px 大点击热区）
+        const groupCheckHit = document.createElement('div');
+        groupCheckHit.className = 'ios-check-hit';
+        groupCheckHit.title = allChecked ? '取消全选本组' : '全选本组';
+
+        const groupCheck = document.createElement('div');
+        groupCheck.className = 'ios-check-circle' + checkClass;
+        groupCheck.innerHTML = `
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+            ${someChecked && !allChecked ? '<line x1="5" y1="12" x2="19" y2="12"></line>' : '<polyline points="20 6 9 17 4 12"></polyline>'}
+          </svg>
+        `;
+        groupCheckHit.appendChild(groupCheck);
+        groupCheckHit.onclick = (e) => {
+          e.stopPropagation();
+          const curAllChecked = group.items.every(i => i.checked);
+          const nextChecked = !curAllChecked;
+          group.items.forEach(i => { i.checked = nextChecked; });
+          updateUI();
+          parent.postMessage({
+            pluginMessage: {
+              type: 'TOGGLE_GROUP_CHECK',
+              itemIds: group.items.map(i => i.id),
+              checked: nextChecked,
+            }
+          }, '*');
+        };
+
+        const titleBox = document.createElement('div');
+        titleBox.style.display = 'flex';
+        titleBox.style.flexDirection = 'column';
+        titleBox.style.gap = '2px';
+        titleBox.style.minWidth = '0';
+        titleBox.style.flex = '1';
+
+        const titleText = document.createElement('span');
+        titleText.className = 'ios-group-title';
+        titleText.textContent = group.title;
+
+        const subText = document.createElement('span');
+        subText.className = 'ios-group-subtitle';
+        subText.textContent = group.subtitle;
+
+        titleBox.appendChild(titleText);
+        if (group.subtitle) titleBox.appendChild(subText);
+
+        const badge = document.createElement('span');
+        badge.className = 'ios-group-badge';
+        badge.textContent = `${group.items.length} 处`;
+
+        hLeft.appendChild(groupCheckHit);
+        hLeft.appendChild(titleBox);
+        hLeft.appendChild(badge);
+
+        // 头部右侧动作：一键整组「打标」 + 定位到大模块 + 批量忽略 + 折叠箭头（屏蔽同类移入右键菜单）
+        const hRight = document.createElement('div');
+        hRight.className = 'ios-group-header-right';
+
+        const btnTagGroup = document.createElement('button');
+        btnTagGroup.type = 'button';
+        btnTagGroup.className = 'ios-inline-tag-btn';
+        btnTagGroup.title = '将该模块内的全部改动立即汇总挂到大模块外框上';
+        btnTagGroup.textContent = '打标';
+        btnTagGroup.onclick = (e) => {
+          e.stopPropagation();
+          submitGroupPendingItems(group.items.map(i => i.id));
+        };
+
+        const btnLocateGroup = document.createElement('button');
+        btnLocateGroup.type = 'button';
+        btnLocateGroup.className = 'ios-row-tail-btn';
+        btnLocateGroup.title = '定位到大模块区域（右键查看更多操作）';
+        btnLocateGroup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
+        btnLocateGroup.onclick = (e) => {
+          e.stopPropagation();
+          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: group.targetNodeId } }, '*');
+        };
+
+        const btnIgnoreGroup = document.createElement('button');
+        btnIgnoreGroup.type = 'button';
+        btnIgnoreGroup.className = 'ios-row-tail-btn';
+        btnIgnoreGroup.title = '忽略本组所有改动（永久删除并存为新起点）';
+        btnIgnoreGroup.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+        btnIgnoreGroup.onclick = (e) => {
+          e.stopPropagation();
+          const idsToRemove = group.items.map(i => i.id);
+          const removeSet = new Set(idsToRemove);
+          // 乐观即时移除，0延迟反馈
+          appState.pendingItems = appState.pendingItems.filter(i => !removeSet.has(i.id));
+          updateUI();
+          parent.postMessage({
+            pluginMessage: {
+              type: 'IGNORE_GROUP_ITEMS',
+              itemIds: idsToRemove,
+            }
+          }, '*');
+        };
+
+        const chevron = document.createElement('div');
+        chevron.className = 'ios-group-chevron';
+        chevron.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+
+        hRight.appendChild(btnTagGroup);
+        hRight.appendChild(btnLocateGroup);
+        hRight.appendChild(btnIgnoreGroup);
+        hRight.appendChild(chevron);
+
+        header.title = '左键展开/收起，鼠标右键可屏蔽此类模块或将画板设为新起点';
+        header.oncontextmenu = (e) => {
+          const firstScreenId = group.items[0] ? group.items[0].screenId : '';
+          const firstScreenName = group.items[0] ? group.items[0].screenName : '当前画板';
+          const ctxItems = [];
+          if (pendingGroupMode === 'module' && group.title) {
+            ctxItems.push({
+              labelHtml: `<span>🚫 屏蔽「${escapeHtml(group.title)}」同类模块</span>`,
+              onClick: () => {
+                parent.postMessage({ pluginMessage: { type: 'BLOCK_KEYWORD_QUICK', keyword: group.title } }, '*');
+              }
+            });
+          }
+          if (firstScreenId) {
+            ctxItems.push({
+              labelHtml: `<span>🚩 将画板「${escapeHtml(firstScreenName)}」设为新起点</span>`,
+              onClick: () => {
+                parent.postMessage({ pluginMessage: { type: 'RESET_SINGLE_SCREEN_BASELINE', screenId: firstScreenId } }, '*');
+              }
+            });
+          }
+          ctxItems.push({
+            labelHtml: `<span>🎯 在画布中定位该模块</span>`,
+            onClick: () => {
+              parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: group.targetNodeId } }, '*');
+            }
+          });
+          ctxItems.push({ divider: true });
+          ctxItems.push({
+            danger: true,
+            labelHtml: `<span>✕ 忽略并删除本组 (${group.items.length}项)</span>`,
+            onClick: () => {
+              const idsToRemove = group.items.map(i => i.id);
+              const removeSet = new Set(idsToRemove);
+              appState.pendingItems = appState.pendingItems.filter(i => !removeSet.has(i.id));
+              updateUI();
+              parent.postMessage({ pluginMessage: { type: 'IGNORE_GROUP_ITEMS', itemIds: idsToRemove } }, '*');
+            }
+          });
+          openContextMenu(e, ctxItems);
+        };
+
+        header.appendChild(hLeft);
+        header.appendChild(hRight);
+
+        // 2. 内部具体细项列表（按需懒加载 + 60条分页保护）
+        const body = document.createElement('div');
+        body.className = 'ios-group-body';
+        let renderedCount = 0;
+        const PAGE_BATCH_SIZE = 60;
+
+        function renderMoreGroupItems() {
+          const oldMoreBtn = body.querySelector('.ios-load-more-btn');
+          if (oldMoreBtn) oldMoreBtn.remove();
+
+          const slice = group.items.slice(renderedCount, renderedCount + PAGE_BATCH_SIZE);
+          renderedCount += slice.length;
+
+          slice.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'ios-item-row';
+
+            // 细项单独勾选（带 34x34px 大点击热区）
+            const checkHit = document.createElement('div');
+            checkHit.className = 'ios-check-hit';
+            const check = document.createElement('div');
+            check.className = 'ios-check-circle' + (item.checked ? ' checked' : '');
+            check.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+            checkHit.appendChild(check);
+            checkHit.onclick = (e) => {
+              e.stopPropagation();
+              item.checked = !item.checked;
+              updateUI();
+              parent.postMessage({
+                pluginMessage: { type: 'TOGGLE_PENDING_CHECK', itemId: item.id, checked: item.checked }
+              }, '*');
+            };
+
+            // 8 大分类彩色小标签
+            const catTag = document.createElement('span');
+            catTag.className = `ios-category-tag cat-${item.category || '组件状态与增删'}`;
+            catTag.textContent = item.category || '改动';
+
+            // 主文案（支持多行自动换行）
+            const main = document.createElement('div');
+            main.className = 'ios-row-main';
+
+            const input = document.createElement('textarea');
+            input.rows = 1;
+            input.className = 'ios-inline-input';
+            input.value = item.description;
+            input.placeholder = '输入改动说明...';
+            input.oninput = () => autoResizeTextarea(input);
+            input.onblur = () => {
+              if (input.value.trim() !== item.description) {
+                item.description = input.value.trim();
+                parent.postMessage({
+                  pluginMessage: { type: 'EDIT_PENDING_DESC', itemId: item.id, description: input.value }
+                }, '*');
+              }
+            };
+            input.onkeydown = (e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                input.blur();
+              }
+            };
+            setTimeout(() => autoResizeTextarea(input), 0);
+
+            const sub = document.createElement('div');
+            sub.className = 'ios-sub-info';
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = item.targetNodeName || '';
+            sub.appendChild(nameSpan);
+
+            if (item.candidates && item.candidates.length > 1) {
+              const sel = document.createElement('select');
+              sel.className = 'ios-cand-select';
+              item.candidates.forEach(cand => {
+                const opt = document.createElement('option');
+                opt.value = cand.nodeId;
+                opt.textContent = `挂在: ${cand.screenName} · ${cand.nodeName}`;
+                opt.selected = (cand.nodeId === item.targetNodeId);
+                sel.appendChild(opt);
+              });
+              sel.onchange = () => {
+                parent.postMessage({
+                  pluginMessage: { type: 'SELECT_PENDING_CANDIDATE', itemId: item.id, nodeId: sel.value }
+                }, '*');
+              };
+              sub.appendChild(sel);
+            }
+
+            const timeSpan = document.createElement('span');
+            timeSpan.className = 'ios-time-suffix';
+            timeSpan.textContent = formatUiShortTime(item.timestamp);
+            sub.appendChild(timeSpan);
+
+            main.appendChild(input);
+            main.appendChild(sub);
+
+            attachPhraseSuggestBar(main, input, (pickedPhrase) => {
+              const cur = input.value.trim();
+              const nextVal = !cur ? pickedPhrase : (cur.includes(pickedPhrase) ? cur : `${cur}，${pickedPhrase}`);
+              input.value = nextVal;
+              autoResizeTextarea(input);
+              item.description = nextVal;
+              parent.postMessage({
+                pluginMessage: { type: 'EDIT_PENDING_DESC', itemId: item.id, description: nextVal }
+              }, '*');
+            });
+
+            // 细项行尾按钮：单项一键「打标」 + 定位 + 单项忽略（屏蔽同类移入右键菜单）
+            const tail = document.createElement('div');
+            tail.className = 'ios-row-tail';
+
+            const btnTagItem = document.createElement('button');
+            btnTagItem.type = 'button';
+            btnTagItem.className = 'ios-inline-tag-btn';
+            btnTagItem.title = '立即将该条改动精准挂到对应的具体子元素上';
+            btnTagItem.textContent = '打标';
+            btnTagItem.onclick = (e) => {
+              e.stopPropagation();
+              submitSinglePendingItem(item.id);
+            };
+
+            const btnLocateItem = document.createElement('button');
+            btnLocateItem.type = 'button';
+            btnLocateItem.className = 'ios-row-tail-btn';
+            btnLocateItem.title = '定位到具体子元素（右键查看更多操作）';
+            btnLocateItem.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
+            btnLocateItem.onclick = (e) => {
+              e.stopPropagation();
+              parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+            };
+
+            const btnIgnoreItem = document.createElement('button');
+            btnIgnoreItem.type = 'button';
+            btnIgnoreItem.className = 'ios-row-tail-btn';
+            btnIgnoreItem.title = '忽略此项改动（永久删除并存为新起点）';
+            btnIgnoreItem.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+            btnIgnoreItem.onclick = (e) => {
+              e.stopPropagation();
+              // 乐观即时移除，0延迟响应
+              appState.pendingItems = appState.pendingItems.filter(i => i.id !== item.id);
+              updateUI();
+              parent.postMessage({ pluginMessage: { type: 'IGNORE_PENDING_ITEM', itemId: item.id } }, '*');
+            };
+
+            tail.appendChild(btnTagItem);
+            tail.appendChild(btnLocateItem);
+            tail.appendChild(btnIgnoreItem);
+
+            row.title = '鼠标右键可屏蔽此类图层或将所属画板设为新起点';
+            row.oncontextmenu = (e) => {
+              const ctxItems = [];
+              if (item.targetNodeName) {
+                ctxItems.push({
+                  labelHtml: `<span>🚫 屏蔽「${escapeHtml(item.targetNodeName)}」同类图层</span>`,
+                  onClick: () => {
+                    parent.postMessage({ pluginMessage: { type: 'BLOCK_KEYWORD_QUICK', keyword: item.targetNodeName } }, '*');
+                  }
+                });
+              }
+              if (item.moduleName && item.moduleName !== item.targetNodeName) {
+                ctxItems.push({
+                  labelHtml: `<span>🚫 屏蔽「${escapeHtml(item.moduleName)}」所属模块</span>`,
+                  onClick: () => {
+                    parent.postMessage({ pluginMessage: { type: 'BLOCK_KEYWORD_QUICK', keyword: item.moduleName } }, '*');
+                  }
+                });
+              }
+              if (item.screenId) {
+                ctxItems.push({
+                  labelHtml: `<span>🚩 将画板「${escapeHtml(item.screenName || '当前画板')}」设为新起点</span>`,
+                  onClick: () => {
+                    parent.postMessage({ pluginMessage: { type: 'RESET_SINGLE_SCREEN_BASELINE', screenId: item.screenId } }, '*');
+                  }
+                });
+              }
+              ctxItems.push({
+                labelHtml: `<span>🎯 在画布中定位该图层</span>`,
+                onClick: () => {
+                  parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+                }
+              });
+              ctxItems.push({ divider: true });
+              ctxItems.push({
+                danger: true,
+                labelHtml: `<span>✕ 忽略并删除此项</span>`,
+                onClick: () => {
+                  appState.pendingItems = appState.pendingItems.filter(i => i.id !== item.id);
+                  updateUI();
+                  parent.postMessage({ pluginMessage: { type: 'IGNORE_PENDING_ITEM', itemId: item.id } }, '*');
+                }
+              });
+              openContextMenu(e, ctxItems);
+            };
+
+            row.appendChild(checkHit);
+            row.appendChild(catTag);
+            row.appendChild(main);
+            row.appendChild(tail);
+            body.appendChild(row);
+          });
+
+          if (renderedCount < group.items.length) {
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'ios-load-more-btn';
+            moreBtn.textContent = `点击展开更多细项（剩余 ${group.items.length - renderedCount} 项）`;
+            moreBtn.onclick = (e) => {
+              e.stopPropagation();
+              renderMoreGroupItems();
+            };
+            body.appendChild(moreBtn);
+          }
+        }
+
+        if (!isCollapsed) {
+          renderMoreGroupItems();
+        }
+
+        // 点击头部展开/收起
+        header.onclick = () => {
+          const nextCollapsed = !groupCard.classList.contains('collapsed');
+          collapsedGroupMap.set(group.key, nextCollapsed);
+          groupCard.classList.toggle('collapsed', nextCollapsed);
+          if (!nextCollapsed && renderedCount === 0) {
+            renderMoreGroupItems();
+          }
+        };
+
+        groupCard.appendChild(header);
+        groupCard.appendChild(body);
+        container.appendChild(groupCard);
+      });
+    }
+
+    function switchFollowUpSubTab(subTab) {
+      followUpSubTab = subTab;
+      updateUI();
+    }
+
+    // ========== 渲染【开发跟进】（「待改」与「已完」通过右下角竖向悬浮Tab彻底分流） ==========
+    function renderFollowUpView(container) {
+      if (appState.followUpItems.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ios-empty-state';
+        empty.innerHTML = `
+          <div class="ios-empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          </div>
+          <div class="ios-empty-title">暂无开发跟进项</div>
+          <div class="ios-empty-desc">提交打标后的改动会集中展示在这里，打勾后会移入右下角「已完」列表并撤除画布备注。</div>
+        `;
+        container.appendChild(empty);
+        return;
+      }
+
+      const filteredList = appState.followUpItems.filter(item =>
+        followUpSubTab === 'completed' ? item.completed : !item.completed
+      );
+
+      if (filteredList.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ios-empty-state';
+        const isDoneTab = (followUpSubTab === 'completed');
+        empty.innerHTML = `
+          <div class="ios-empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          </div>
+          <div class="ios-empty-title">${isDoneTab ? '暂无已改完的记录' : '待改事项已全部改完'}</div>
+          <div class="ios-empty-desc">${isDoneTab ? '在「待改」列表勾选完成的事项会自动归档到这里。' : '可通过右下角竖向切换栏查看「已完」记录。'}</div>
+        `;
+        container.appendChild(empty);
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'ios-card';
+      card.style.marginBottom = '56px';
+
+      filteredList.forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'ios-row';
+
+        const checkHit = document.createElement('div');
+        checkHit.className = 'ios-check-hit';
+        checkHit.title = item.completed ? '点击恢复到「待改」并重新挂回画布备注' : '点击标记为「已改完」并撤除画布备注';
+        const check = document.createElement('div');
+        check.className = 'ios-check-circle' + (item.completed ? ' completed' : '');
+        check.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+        checkHit.appendChild(check);
+        checkHit.onclick = () => {
+          const nextDone = !item.completed;
+          item.completed = nextDone;
+          updateUI();
+          showIosToast(nextDone ? '已移入右下角「已完」列表' : '已恢复至「待改」列表');
+          parent.postMessage({
+            pluginMessage: { type: 'TOGGLE_FOLLOWUP_COMPLETED', itemId: item.id, completed: nextDone }
+          }, '*');
+        };
+
+        const main = document.createElement('div');
+        main.className = 'ios-row-main';
+
+        const input = document.createElement('textarea');
+        input.rows = 1;
+        input.className = 'ios-inline-input' + (item.completed ? ' strikethrough' : '');
+        input.value = item.description;
+        input.oninput = () => autoResizeTextarea(input);
+        input.onblur = () => {
+          if (input.value.trim() !== item.description) {
+            item.description = input.value.trim();
+            parent.postMessage({
+              pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: input.value }
+            }, '*');
+          }
+        };
+        input.onkeydown = (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            input.blur();
+          }
+        };
+        setTimeout(() => autoResizeTextarea(input), 0);
+
+        const sub = document.createElement('div');
+        sub.className = 'ios-sub-info';
+        const statusText = item.completed ? '<span style="color:var(--ios-green); font-weight:500;">已改完</span>' : '<span style="color:var(--ios-orange); font-weight:500;">待改</span>';
+        sub.innerHTML = `<span>${escapeHtml(item.moduleName || item.pageName || '')} · ${escapeHtml(item.targetNodeName)}</span><span>${statusText}</span><span class="ios-time-suffix">${escapeHtml(formatUiShortTime(item.timestamp))}</span>`;
+
+        main.appendChild(input);
+        main.appendChild(sub);
+
+        attachPhraseSuggestBar(main, input, (pickedPhrase) => {
+          const cur = input.value.trim();
+          const nextVal = !cur ? pickedPhrase : (cur.includes(pickedPhrase) ? cur : `${cur}，${pickedPhrase}`);
+          input.value = nextVal;
+          autoResizeTextarea(input);
+          item.description = nextVal;
+          parent.postMessage({
+            pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: nextVal }
+          }, '*');
+        });
+
+        const tail = document.createElement('div');
+        tail.className = 'ios-row-tail';
+        const btnLocate = document.createElement('button');
+        btnLocate.className = 'ios-row-tail-btn';
+        btnLocate.title = '定位到画布对象';
+        btnLocate.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
+        btnLocate.onclick = () => {
+          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+        };
+        tail.appendChild(btnLocate);
+
+        row.appendChild(checkHit);
+        row.appendChild(main);
+        row.appendChild(tail);
+        card.appendChild(row);
+      });
+
+      container.appendChild(card);
+    }
+
+    // ========== 渲染【修改日志】 ==========
+    function renderLogsView(container) {
+      if (appState.logItems.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ios-empty-state';
+        empty.innerHTML = `
+          <div class="ios-empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          </div>
+          <div class="ios-empty-title">暂无修改日志</div>
+          <div class="ios-empty-desc">所有打标历史均会按修改时间完整记录于此（已完成项 7 天后自动彻底清除）。</div>
+        `;
+        container.appendChild(empty);
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'ios-card';
+
+      appState.logItems.forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'ios-row';
+
+        const main = document.createElement('div');
+        main.className = 'ios-row-main';
+
+        const desc = document.createElement('div');
+        desc.style.fontSize = '13px';
+        desc.style.fontWeight = '500';
+        desc.style.whiteSpace = 'pre-line';
+        desc.textContent = item.description;
+
+        const sub = document.createElement('div');
+        sub.className = 'ios-sub-info';
+        const st = item.completed ? '<span style="color:var(--ios-green);">已完成</span>' : '<span style="color:var(--ios-orange);">跟进中</span>';
+        sub.innerHTML = `<span>${escapeHtml(item.moduleName || item.pageName || '')} · ${escapeHtml(item.targetNodeName)}</span><span>${st}</span><span class="ios-time-suffix">${escapeHtml(formatUiShortTime(item.timestamp))}</span>`;
+
+        main.appendChild(desc);
+        main.appendChild(sub);
+
+        const tail = document.createElement('div');
+        tail.className = 'ios-row-tail';
+        const btnLocate = document.createElement('button');
+        btnLocate.className = 'ios-row-tail-btn';
+        btnLocate.title = '定位到画布对象';
+        btnLocate.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
+        btnLocate.onclick = () => {
+          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+        };
+        tail.appendChild(btnLocate);
+
+        row.appendChild(main);
+        row.appendChild(tail);
+        card.appendChild(row);
+      });
+
+      container.appendChild(card);
+    }
+
+    // ========== 进度与轻量交互 ==========
+    function triggerRefreshLastArea() {
+      if (isAnalyzing) return;
+      parent.postMessage({ pluginMessage: { type: 'REFRESH_LAST_AREA' } }, '*');
+    }
+
+    function triggerClearPending() {
+      if (isAnalyzing) return;
+      if (appState.pendingItems.length === 0) {
+        showIosToast('当前列表已为空');
+        return;
+      }
+      appState.pendingItems = [];
+      updateUI();
+      parent.postMessage({ pluginMessage: { type: 'CLEAR_PENDING_ITEMS' } }, '*');
+    }
+
+    function toggleSelectAllPending() {
+      if (appState.pendingItems.length === 0) return;
+      const curAllSelected = appState.pendingItems.every(i => i.checked);
+      const nextChecked = !curAllSelected;
+      appState.pendingItems.forEach(i => { i.checked = nextChecked; });
+      updateUI();
+      parent.postMessage({
+        pluginMessage: {
+          type: 'TOGGLE_SELECT_ALL_PENDING',
+          checked: nextChecked,
+        }
+      }, '*');
+    }
+
+    function submitSinglePendingItem(itemId) {
+      if (!itemId) return;
+      // 乐观从待打标列表移除
+      appState.pendingItems = appState.pendingItems.filter(i => i.id !== itemId);
+      updateUI();
+      parent.postMessage({
+        pluginMessage: {
+          type: 'SUBMIT_SINGLE_PENDING_ITEM',
+          itemId,
+        }
+      }, '*');
+    }
+
+    function submitGroupPendingItems(itemIds) {
+      if (!Array.isArray(itemIds) || itemIds.length === 0) return;
+      const idSet = new Set(itemIds);
+      appState.pendingItems = appState.pendingItems.filter(i => !idSet.has(i.id));
+      updateUI();
+      parent.postMessage({
+        pluginMessage: {
+          type: 'SUBMIT_GROUP_PENDING_ITEMS',
+          itemIds,
+        }
+      }, '*');
+    }
+
+    function triggerMiniSelectionAnalysis() {
+      if (isAnalyzing) return;
+      parent.postMessage({ pluginMessage: { type: 'ANALYZE_MINI_SELECTION' } }, '*');
+    }
+
+    function triggerResetBaseline() {
+      if (isAnalyzing) return;
+      const ids = Array.from(selectedScreenIdSet);
+      parent.postMessage({
+        pluginMessage: {
+          type: 'RESET_BASELINE_TO_CURRENT',
+          screenIds: ids,
+        }
+      }, '*');
+    }
+
+    function triggerResetBaselineFromModal() {
+      closeFilterModal();
+      triggerResetBaseline();
+    }
+
+    // ========== 过滤规则弹层交互 ==========
+    function openFilterModal() {
+      editingKeywords = Array.isArray(filterRules.blockedKeywords)
+        ? [...filterRules.blockedKeywords]
+        : [...DEFAULT_BLOCKED_KEYWORDS];
+      renderBlockedKeywordChips();
+
+      document.getElementById('chkFilterDemoText').checked = filterRules.filterDemoMockText !== false;
+      document.getElementById('chkFilterMicroSpacing').checked = filterRules.filterMicroSpacing !== false;
+      document.getElementById('chkInstanceInternalStyle').checked = Boolean(filterRules.checkInstanceInternalStyle);
+
+      document.getElementById('chkCatText').checked = filterRules.enableText !== false;
+      document.getElementById('chkCatFontSize').checked = filterRules.enableFontSize !== false;
+      document.getElementById('chkCatFontWeight').checked = filterRules.enableFontWeight !== false;
+      document.getElementById('chkCatColor').checked = filterRules.enableColor !== false;
+      document.getElementById('chkCatCorner').checked = filterRules.enableCornerRadius !== false;
+      document.getElementById('chkCatStroke').checked = filterRules.enableBorder !== false;
+      document.getElementById('chkCatSpacing').checked = filterRules.enableSpacing !== false;
+      document.getElementById('chkCatPositionAndSize').checked = Boolean(filterRules.enablePositionAndSize);
+      document.getElementById('chkCatCompState').checked = Boolean(filterRules.enableComponentState);
+
+      document.body.classList.add('has-modal-open');
+      document.getElementById('filterModalMask').classList.add('open');
+    }
+
+    function closeFilterModal() {
+      document.body.classList.remove('has-modal-open');
+      document.getElementById('filterModalMask').classList.remove('open');
+    }
+
+    function onFilterMaskClick(e) {
+      if (e.target.id === 'filterModalMask') {
+        closeFilterModal();
+      }
+    }
+
+    function renderBlockedKeywordChips() {
+      const box = document.getElementById('blockedKeywordsChips');
+      if (!box) return;
+      box.innerHTML = '';
+      if (editingKeywords.length === 0) {
+        const empty = document.createElement('span');
+        empty.style.fontSize = '11px';
+        empty.style.color = 'var(--ios-secondary)';
+        empty.textContent = '暂无屏蔽词';
+        box.appendChild(empty);
+        return;
+      }
+      editingKeywords.forEach((kw, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'ios-chip';
+        const text = document.createElement('span');
+        text.textContent = kw;
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'ios-chip-remove';
+        rm.textContent = '×';
+        rm.onclick = () => {
+          editingKeywords.splice(idx, 1);
+          renderBlockedKeywordChips();
+        };
+        chip.appendChild(text);
+        chip.appendChild(rm);
+        box.appendChild(chip);
+      });
+    }
+
+    function addBlockedKeyword() {
+      const input = document.getElementById('newKeywordInput');
+      if (!input) return;
+      const val = input.value.trim();
+      if (!val) return;
+      if (!editingKeywords.includes(val)) {
+        editingKeywords.push(val);
+        renderBlockedKeywordChips();
+      }
+      input.value = '';
+    }
+
+    function resetDefaultFilterRules() {
+      editingKeywords = [...DEFAULT_BLOCKED_KEYWORDS];
+      renderBlockedKeywordChips();
+      document.getElementById('chkFilterDemoText').checked = true;
+      document.getElementById('chkFilterMicroSpacing').checked = true;
+      document.getElementById('chkInstanceInternalStyle').checked = true;
+      document.getElementById('chkCatText').checked = true;
+      document.getElementById('chkCatFontSize').checked = true;
+      document.getElementById('chkCatFontWeight').checked = true;
+      document.getElementById('chkCatColor').checked = true;
+      document.getElementById('chkCatCorner').checked = true;
+      document.getElementById('chkCatStroke').checked = true;
+      document.getElementById('chkCatSpacing').checked = true;
+      document.getElementById('chkCatPositionAndSize').checked = false;
+      document.getElementById('chkCatCompState').checked = true;
+    }
+
+    function saveFilterModal() {
+      const nextRules = {
+        blockedKeywords: [...editingKeywords],
+        filterDemoMockText: document.getElementById('chkFilterDemoText').checked,
+        filterMicroSpacing: document.getElementById('chkFilterMicroSpacing').checked,
+        checkInstanceInternalStyle: document.getElementById('chkInstanceInternalStyle').checked,
+        _userExplicitInstanceToggle: true,
+        enableText: document.getElementById('chkCatText').checked,
+        enableFontSize: document.getElementById('chkCatFontSize').checked,
+        enableFontWeight: document.getElementById('chkCatFontWeight').checked,
+        enableColor: document.getElementById('chkCatColor').checked,
+        enableCornerRadius: document.getElementById('chkCatCorner').checked,
+        enableBorder: document.getElementById('chkCatStroke').checked,
+        enableSpacing: document.getElementById('chkCatSpacing').checked,
+        enablePositionAndSize: document.getElementById('chkCatPositionAndSize').checked,
+        enableComponentState: document.getElementById('chkCatCompState').checked,
+      };
+      filterRules = nextRules;
+      closeFilterModal();
+      parent.postMessage({
+        pluginMessage: {
+          type: 'UPDATE_FILTER_RULES',
+          filterRules: nextRules,
+        }
+      }, '*');
+    }
+
+    function triggerManualTag() {
+      parent.postMessage({ pluginMessage: { type: 'MANUAL_TAG_FROM_SELECTION' } }, '*');
+    }
+
+    function submitPendingItems() {
+      parent.postMessage({ pluginMessage: { type: 'SUBMIT_PENDING_ITEMS' } }, '*');
+    }
+
+    function enterMiniMode() {
+      isMiniMode = true;
+      document.body.classList.add('mini-mode');
+      parent.postMessage({ pluginMessage: { type: 'SET_MINI_MODE', mini: true } }, '*');
+    }
+
+    function exitMiniMode() {
+      isMiniMode = false;
+      document.body.classList.remove('mini-mode');
+      parent.postMessage({ pluginMessage: { type: 'SET_MINI_MODE', mini: false } }, '*');
+    }
+
+    function openAreaSelector() {
+      parent.postMessage({ pluginMessage: { type: 'REFRESH_CATALOG' } }, '*');
+      document.body.classList.add('has-modal-open');
+      document.getElementById('areaModalMask').classList.add('open');
+      renderAreaSelectorColumns();
+      updateSelectionBanner();
+    }
+
+    function closeAreaSelector() {
+      document.body.classList.remove('has-modal-open');
+      document.getElementById('areaModalMask').classList.remove('open');
+    }
+
+    function onMaskClick(e) {
+      if (e.target.id === 'areaModalMask') {
+        closeAreaSelector();
+      }
+    }
+
+    function updateSelectionBanner() {
+      const banner = document.getElementById('bannerSelection');
+      const title = document.getElementById('bannerSelectionTitle');
+      if (catalog.selectionScreens && catalog.selectionScreens.length > 0) {
+        banner.classList.add('show');
+        title.textContent = `🎯 分析当前选中区域（已框选 ${catalog.selectionScreens.length} 张图）`;
+      } else {
+        banner.classList.remove('show');
+      }
+    }
+
+    function analyzeCurrentSelectionNow() {
+      closeAreaSelector();
+      parent.postMessage({ pluginMessage: { type: 'ANALYZE_CURRENT_SELECTION' } }, '*');
+    }
+
+    function confirmAnalyzeSelectedScreens() {
+      const ids = Array.from(selectedScreenIdSet);
+      if (ids.length === 0) {
+        alert('请至少勾选一张设计图');
+        return;
+      }
+      closeAreaSelector();
+      parent.postMessage({ pluginMessage: { type: 'ANALYZE_SELECTED_SCREENS', screenIds: ids } }, '*');
+    }
+
+    function resetToCurrentPage() {
+      selectedScreenIdSet = new Set(catalog.currentPageScreenIds);
+      focusedPageId = currentPageId;
+      focusedSectionId = '';
+      renderAreaSelectorColumns();
+    }
+
+    function renderAreaSelectorColumns() {
+      const colP = document.getElementById('colPages');
+      colP.innerHTML = '';
+
+      catalog.pages.forEach(p => {
+        const item = document.createElement('div');
+        item.className = 'ios-col-item' + (p.id === focusedPageId ? ' active' : '');
+
+        const pageScreens = getAllScreensInPage(p);
+        const { state } = getCheckStateForIds(pageScreens.map(s => s.id));
+
+        const box = createMiniCheckbox(state, (e) => {
+          e.stopPropagation();
+          toggleIds(pageScreens.map(s => s.id), state !== 'checked');
+          renderAreaSelectorColumns();
+        });
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'ios-col-item-name';
+        nameSpan.textContent = p.name + (p.id === currentPageId ? ' (当前页)' : '');
+
+        item.onclick = () => {
+          focusedPageId = p.id;
+          focusedSectionId = '';
+          if (!p.isLoaded) {
+            parent.postMessage({ pluginMessage: { type: 'LOAD_PAGE_SECTIONS', pageId: p.id } }, '*');
+          }
+          renderAreaSelectorColumns();
+        };
+
+        item.appendChild(box);
+        item.appendChild(nameSpan);
+        colP.appendChild(item);
+      });
+
+      const colS = document.getElementById('colSections');
+      colS.innerHTML = '';
+      const currPage = catalog.pages.find(p => p.id === focusedPageId) || catalog.pages[0];
+
+      if (currPage && currPage.sections) {
+        currPage.sections.forEach(sec => {
+          const item = document.createElement('div');
+          item.className = 'ios-col-item' + (sec.id === focusedSectionId ? ' active' : '');
+
+          const secScreenIds = sec.screens.map(s => s.id);
+          const { state } = getCheckStateForIds(secScreenIds);
+
+          const box = createMiniCheckbox(state, (e) => {
+            e.stopPropagation();
+            toggleIds(secScreenIds, state !== 'checked');
+            renderAreaSelectorColumns();
+          });
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'ios-col-item-name';
+          nameSpan.textContent = sec.name;
+
+          item.onclick = () => {
+            focusedSectionId = sec.id;
+            renderAreaSelectorColumns();
+          };
+
+          item.appendChild(box);
+          item.appendChild(nameSpan);
+          colS.appendChild(item);
+        });
+      }
+
+      const colF = document.getElementById('colScreens');
+      colF.innerHTML = '';
+
+      let targetScreens = [];
+      if (currPage && currPage.sections) {
+        if (focusedSectionId) {
+          const sec = currPage.sections.find(s => s.id === focusedSectionId);
+          if (sec) targetScreens = sec.screens;
+        } else {
+          targetScreens = getAllScreensInPage(currPage);
+        }
+      }
+
+      targetScreens.forEach(sc => {
+        const item = document.createElement('div');
+        item.className = 'ios-col-item';
+
+        const isChecked = selectedScreenIdSet.has(sc.id);
+        const box = createMiniCheckbox(isChecked ? 'checked' : 'unchecked', (e) => {
+          e.stopPropagation();
+          if (isChecked) {
+            selectedScreenIdSet.delete(sc.id);
+          } else {
+            selectedScreenIdSet.add(sc.id);
+          }
+          renderAreaSelectorColumns();
+        });
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'ios-col-item-name';
+        nameSpan.textContent = sc.name;
+
+        item.onclick = () => {
+          if (isChecked) selectedScreenIdSet.delete(sc.id);
+          else selectedScreenIdSet.add(sc.id);
+          renderAreaSelectorColumns();
+        };
+
+        item.appendChild(box);
+        item.appendChild(nameSpan);
+        colF.appendChild(item);
+      });
+
+      document.getElementById('selectedScreensCount').textContent = String(selectedScreenIdSet.size);
+    }
+
+    function getAllScreensInPage(page) {
+      if (!page || !page.sections) return [];
+      const res = [];
+      page.sections.forEach(sec => {
+        if (sec.screens) res.push(...sec.screens);
+      });
+      return res;
+    }
+
+    function getCheckStateForIds(ids) {
+      if (ids.length === 0) return { state: 'unchecked', checkedCount: 0 };
+      let c = 0;
+      ids.forEach(id => {
+        if (selectedScreenIdSet.has(id)) c++;
+      });
+      if (c === 0) return { state: 'unchecked', checkedCount: 0 };
+      if (c === ids.length) return { state: 'checked', checkedCount: c };
+      return { state: 'indeterminate', checkedCount: c };
+    }
+
+    function toggleIds(ids, shouldCheck) {
+      ids.forEach(id => {
+        if (shouldCheck) selectedScreenIdSet.add(id);
+        else selectedScreenIdSet.delete(id);
+      });
+    }
+
+    function createMiniCheckbox(state, onToggle) {
+      const box = document.createElement('div');
+      box.className = 'ios-mini-checkbox ' + state;
+      box.innerHTML = `
+        <svg class="svg-check" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        <svg class="svg-minus" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+      `;
+      box.onclick = onToggle;
+      return box;
+    }
+
+    function setupWindowResizeHandlers() {
+      let isResizing = false;
+      let startScreenX = 0, startScreenY = 0;
+      let startW = window.innerWidth, startH = window.innerHeight;
+      let resizeMode = '';
+      let animationFrameId = null;
+      let targetW = startW, targetH = startH;
+
+      function stopResize() {
+        if (!isResizing) return;
+        isResizing = false;
+        document.body.style.userSelect = '';
+        if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+      }
+
+      function bindHandle(id, mode) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('pointerdown', (e) => {
+          if (isMiniMode) return;
+          if (document.body.classList.contains('has-modal-open')) return;
           e.preventDefault();
           e.stopPropagation();
-          const dir = handle.getAttribute('data-dir') || 'se';
-          const startX = e.screenX;
-          const startY = e.screenY;
-          const startW = window.innerWidth;
-          const startH = window.innerHeight;
-
-          handle.setPointerCapture(e.pointerId);
-
-          function onPointerMove(moveEvent) {
-            const dx = moveEvent.screenX - startX;
-            const dy = moveEvent.screenY - startY;
-            let newW = startW;
-            let newH = startH;
-
-            if (dir.includes('e')) newW = startW + dx;
-            if (dir.includes('w')) newW = startW - dx;
-            if (dir.includes('s')) newH = startH + dy;
-            if (dir.includes('n')) newH = startH - dy;
-
-            newW = Math.max(360, Math.min(1200, Math.round(newW)));
-            newH = Math.max(360, Math.min(1050, Math.round(newH)));
-
-            parent.postMessage(
-              {
-                pluginMessage: {
-                  type: 'RESIZE_WINDOW',
-                  width: newW,
-                  height: newH,
-                },
-              },
-              '*'
-            );
-          }
-
-          function onPointerUp(upEvent) {
-            handle.releasePointerCapture(upEvent.pointerId);
-            handle.removeEventListener('pointermove', onPointerMove);
-            handle.removeEventListener('pointerup', onPointerUp);
-            handle.removeEventListener('pointercancel', onPointerUp);
-          }
-
-          handle.addEventListener('pointermove', onPointerMove);
-          handle.addEventListener('pointerup', onPointerUp);
-          handle.addEventListener('pointercancel', onPointerUp);
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch (_err) {}
+          isResizing = true;
+          resizeMode = mode;
+          startScreenX = e.screenX;
+          startScreenY = e.screenY;
+          startW = window.innerWidth;
+          startH = window.innerHeight;
+          targetW = startW;
+          targetH = startH;
+          document.body.style.userSelect = 'none';
         });
+      }
+
+      bindHandle('handleL', 'l');
+      bindHandle('handleR', 'r');
+      bindHandle('handleB', 'b');
+      bindHandle('handleBL', 'bl');
+      bindHandle('handleBR', 'br');
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isResizing) return;
+        let newW = startW;
+        let newH = startH;
+        const dx = e.screenX - startScreenX;
+        const dy = e.screenY - startScreenY;
+
+        if (resizeMode === 'r' || resizeMode === 'br') {
+          newW = Math.max(380, Math.min(1200, startW + dx));
+        } else if (resizeMode === 'l' || resizeMode === 'bl') {
+          newW = Math.max(380, Math.min(1200, startW - dx));
+        }
+        if (resizeMode === 'b' || resizeMode === 'bl' || resizeMode === 'br') {
+          newH = Math.max(380, Math.min(1050, startH + dy));
+        }
+
+        if (newW === targetW && newH === targetH) return;
+        targetW = newW;
+        targetH = newH;
+
+        if (!animationFrameId) {
+          animationFrameId = requestAnimationFrame(() => {
+            animationFrameId = null;
+            if (isResizing) {
+              parent.postMessage({ pluginMessage: { type: 'RESIZE_WINDOW', width: targetW, height: targetH } }, '*');
+            }
+          });
+        }
       });
-    })();
+
+      window.addEventListener('pointerup', stopResize);
+      window.addEventListener('pointercancel', stopResize);
+      window.addEventListener('blur', stopResize);
+
+      // 支持全局按 Esc 键快捷关闭弹层
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeAreaSelector();
+          closeFilterModal();
+        }
+      });
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
   </script>
 </body>
 </html>

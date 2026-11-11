@@ -32,10 +32,11 @@
   - **满 1 周（7天）自动彻底清除**：已打对勾确认改完的记录存满 7 天后自动彻底清除。
 
 ## 二、iOS 27 原生设计系统规范
-- 必须严格遵循 `/Users/joneslouis/.gemini/config/skills/ios-native-plugin-ui/SKILL.md`。
-- 浅灰分组背景 `#F2F2F7` + 纯白大圆角卡片 `#FFFFFF` + 液态毛玻璃导航栏与底栏 + iOS 胶囊分段控制器 + 20×20px 圆形回弹对勾 + 100% 内置高清 SVG 矢量图标（跨 Mac/Windows 零乱码）+ 四边与四角拖拽缩放窗口。
-- 严禁在界面上堆砌“实时开关”、“立即对比”、“重置基准”等工程感按钮。
+- 必须严格遵循 `/Users/joneslouis/.gemini/config/skills/ios-native-plugin-ui/SKILL.md` 与 `/Users/joneslouis/.gemini/config/skills/figma-auto-change-tagger/SKILL.md`。
+- 浅灰分组背景 `#F2F2F7` + 纯白大圆角卡片 `#FFFFFF` + 顶部单行固定工具栏 + 右下角竖向磨砂毛玻璃胶囊导航栏（默认展开，底部带独立正圆收起按钮，收起后移至右边缘自动滑出）+ `86×40px` 正圆双纯图标最小化模式（分析时外框顶部顺时针亮起发光进度圈）+ 20×20px 圆形回弹对勾 + 100% 内置高清 SVG 矢量图标（跨 Mac/Windows 零乱码）+ 四边与四角拖拽缩放窗口。
+- 严禁在界面上堆砌冗余按钮，低频操作（屏蔽同类、画板设为新起点）统一收纳于鼠标右键菜单。
 
 ## 三、存储安全与 GitHub 交付规范
 - 所有数据通过 Figma 的 `pluginData` 分片保存在当前设计稿内（每张设计图的基准保存在该设计图画板节点自身），零本地磁盘垃圾，完全离线运行。
+- **【跨版本无损兼容铁律】**：严禁在后续任何优化或升级中修改 `BASELINE_PLUGIN_DATA_KEY` 或 `PAGE_STATE_PLUGIN_DATA_KEY` 导致历史基准失效、从头重新分析或丢失未打标记录；新增强制通过内存归一化函数（如 `normalizeLegacyPaintSummary`、`normalizeLegacyComponentProps`）向下兼容旧版快照字段，且未打标项在用户提交打标或手动点叉号忽略前永久保留。
 - 仓库纯拼音命名：`shejigao-gaidong-zidong-dabiao`，包含完整源码、`dist/` 可直接运行文件、全套自动化测试与文档。
