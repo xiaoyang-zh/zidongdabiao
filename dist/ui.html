@@ -136,6 +136,8 @@
       gap: 4px;
       cursor: pointer;
       transition: all 0.15s ease;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .ios-pill-btn:hover {
       background: rgba(0, 122, 255, 0.18);
@@ -184,6 +186,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: background 0.15s;
     }
     .ios-area-dropdown-btn:hover {
@@ -199,7 +202,7 @@
       background: rgba(118, 118, 128, 0.08);
       border-radius: 8px;
       min-height: 28px;
-      padding: 4px 8px;
+      padding: 4px 9px;
       font-size: 11px;
       font-weight: 500;
       color: #3C3C43;
@@ -207,6 +210,8 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      flex-shrink: 0;
+      white-space: nowrap;
       transition: all 0.15s;
     }
     .ios-filter-btn:hover {
@@ -224,17 +229,21 @@
       border-radius: 7px;
       padding: 2px;
       gap: 1px;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .ios-viewmode-btn {
       border: none;
       background: transparent;
-      min-height: 24px;
-      padding: 3px 8px;
+      min-height: 22px;
+      padding: 2px 7px;
       font-size: 11px;
       font-weight: 500;
       color: var(--ios-secondary);
       border-radius: 5px;
       cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
       transition: all 0.15s;
     }
     .ios-viewmode-btn.active {
@@ -246,21 +255,23 @@
 
     .ios-refresh-btn {
       border: none;
-      background: transparent;
+      background: rgba(0, 122, 255, 0.08);
       min-height: 28px;
-      padding: 4px 8px;
+      padding: 4px 9px;
       font-size: 11px;
       font-weight: 500;
       color: var(--ios-blue);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 3px;
-      border-radius: 7px;
+      gap: 4px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      white-space: nowrap;
       transition: all 0.15s;
     }
     .ios-refresh-btn:hover {
-      background: var(--ios-blue-light);
+      background: rgba(0, 122, 255, 0.15);
     }
     .ios-refresh-btn:active {
       transform: scale(0.96);
@@ -291,8 +302,8 @@
     .ios-clear-btn {
       border: none;
       background: transparent;
-      min-height: 28px;
-      padding: 4px 8px;
+      min-height: 24px;
+      padding: 2px 7px;
       font-size: 11px;
       font-weight: 500;
       color: var(--ios-secondary);
@@ -300,7 +311,9 @@
       display: inline-flex;
       align-items: center;
       gap: 2px;
-      border-radius: 7px;
+      border-radius: 6px;
+      flex-shrink: 0;
+      white-space: nowrap;
       transition: all 0.15s;
     }
     .ios-clear-btn:hover {
@@ -828,11 +841,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 6px 4px 4px 4px;
+      gap: 8px;
+      padding: 4px 2px 3px 4px;
       font-size: 11.5px;
       font-weight: 600;
       color: var(--ios-secondary);
       flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .ios-batch-inline-tools {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .ios-batch-section-title.is-new {
       color: var(--ios-blue);
@@ -1803,18 +1825,8 @@
         <span>过滤</span>
       </button>
 
-      <!-- 仅当【待打标】有列表项时按需显现的列表切换与快捷按钮 -->
+      <!-- 仅当【待打标】有列表项时在顶栏显示轻量「刷新」按钮，其余列表操作放到列表头行内避免挤压顶栏 -->
       <div class="ios-pending-only-tools" id="subBarPending">
-        <div class="ios-viewmode-switch" id="viewModeSwitch">
-          <button class="ios-viewmode-btn active" id="btnModeModule" onclick="switchPendingGroupMode('module')">按模块</button>
-          <button class="ios-viewmode-btn" id="btnModeCategory" onclick="switchPendingGroupMode('category')">按分类</button>
-        </div>
-        <button class="ios-clear-btn" id="btnSelectAllPending" onclick="toggleSelectAllPending()" title="全选或取消全选待打标项">
-          <span id="btnSelectAllLabel">全选</span>
-        </button>
-        <button class="ios-clear-btn" id="btnClearPending" onclick="triggerClearPending()" title="清空待打标列表并将当前状态存为新对比起点">
-          <span>清空</span>
-        </button>
         <button class="ios-refresh-btn" id="btnQuickRefresh" onclick="triggerRefreshLastArea()" title="重新扫描比对已选区域改动">
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
           <span>刷新</span>
@@ -2649,8 +2661,6 @@
 
     function switchPendingGroupMode(mode) {
       pendingGroupMode = mode;
-      document.getElementById('btnModeModule').classList.toggle('active', mode === 'module');
-      document.getElementById('btnModeCategory').classList.toggle('active', mode === 'category');
       renderMainContent();
     }
 
@@ -2772,11 +2782,26 @@
 
       const newBatchItems = appState.pendingItems.filter(i => i.isNewBatch === true);
       const historyBatchItems = appState.pendingItems.filter(i => i.isNewBatch !== true);
+      const allSelected = appState.pendingItems.length > 0 && appState.pendingItems.every(i => i.checked);
+      const inlineListToolsHtml = `
+        <div class="ios-batch-inline-tools">
+          <div class="ios-viewmode-switch">
+            <button type="button" class="ios-viewmode-btn ${pendingGroupMode === 'module' ? 'active' : ''}" onclick="switchPendingGroupMode('module')">按模块</button>
+            <button type="button" class="ios-viewmode-btn ${pendingGroupMode === 'category' ? 'active' : ''}" onclick="switchPendingGroupMode('category')">按分类</button>
+          </div>
+          <button type="button" class="ios-clear-btn" onclick="toggleSelectAllPending()" title="全选或取消全选待打标项">
+            <span>${allSelected ? '取消全选' : '全选'}</span>
+          </button>
+          <button type="button" class="ios-clear-btn" onclick="triggerClearPending()" title="清空待打标列表并将当前状态存为新对比起点">
+            <span>清空</span>
+          </button>
+        </div>
+      `;
 
       if (newBatchItems.length > 0 && historyBatchItems.length > 0) {
         const newHeader = document.createElement('div');
         newHeader.className = 'ios-batch-section-title is-new';
-        newHeader.innerHTML = `<span><i class="ios-batch-dot"></i>新改动 (${newBatchItems.length})</span>`;
+        newHeader.innerHTML = `<span><i class="ios-batch-dot"></i>新改动 (${newBatchItems.length})</span>${inlineListToolsHtml}`;
         container.appendChild(newHeader);
         renderPendingItemsBatch(container, newBatchItems, 'new', false);
 
@@ -2789,13 +2814,13 @@
       } else if (newBatchItems.length > 0) {
         const newHeader = document.createElement('div');
         newHeader.className = 'ios-batch-section-title is-new';
-        newHeader.innerHTML = `<span><i class="ios-batch-dot"></i>新改动 (${newBatchItems.length})</span>`;
+        newHeader.innerHTML = `<span><i class="ios-batch-dot"></i>新改动 (${newBatchItems.length})</span>${inlineListToolsHtml}`;
         container.appendChild(newHeader);
         renderPendingItemsBatch(container, newBatchItems, 'new', false);
       } else {
         const histHeader = document.createElement('div');
         histHeader.className = 'ios-batch-section-title';
-        histHeader.innerHTML = `<span><i class="ios-batch-dot"></i>历史待打标 (${historyBatchItems.length})</span>`;
+        histHeader.innerHTML = `<span><i class="ios-batch-dot"></i>历史待打标 (${historyBatchItems.length})</span>${inlineListToolsHtml}`;
         container.appendChild(histHeader);
         renderPendingItemsBatch(container, historyBatchItems, 'hist', true);
       }
