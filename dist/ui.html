@@ -1411,18 +1411,18 @@
       transform: scale(0.93);
     }
 
-    /* ========== 右键快捷菜单 (iOS Context Menu) ========== */
+    /* ========== 右键快捷菜单 (iOS Context Menu，固定短文案不换行) ========== */
     .ios-context-menu {
       position: fixed;
       z-index: 100002;
-      min-width: 196px;
-      max-width: 250px;
+      min-width: 134px;
+      width: max-content;
       background: rgba(255, 255, 255, 0.94);
       backdrop-filter: saturate(180%) blur(22px);
       -webkit-backdrop-filter: saturate(180%) blur(22px);
       border: 0.5px solid rgba(60, 60, 67, 0.18);
-      border-radius: 12px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+      border-radius: 11px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
       padding: 4px;
       display: none;
       flex-direction: column;
@@ -1435,17 +1435,22 @@
       border: none;
       background: transparent;
       width: 100%;
-      padding: 7px 10px;
-      border-radius: 8px;
+      padding: 6px 10px;
+      border-radius: 7px;
       font-size: 12px;
       font-weight: 500;
       color: var(--ios-label);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       cursor: pointer;
       text-align: left;
+      white-space: nowrap;
       transition: background 0.12s;
+    }
+    .ios-ctx-item svg {
+      flex-shrink: 0;
+      opacity: 0.85;
     }
     .ios-ctx-item:hover {
       background: rgba(0, 122, 255, 0.1);
@@ -1462,6 +1467,36 @@
       height: 0.5px;
       background: var(--ios-separator);
       margin: 2px 6px;
+    }
+
+    /* ========== 鼠标悬浮静止 1 秒功能解释气泡 (iOS Hover Bubble Tooltip) ========== */
+    body.mini-mode .ios-hover-tooltip {
+      display: none !important;
+    }
+    .ios-hover-tooltip {
+      position: fixed;
+      z-index: 100005;
+      max-width: 220px;
+      padding: 7px 11px;
+      border-radius: 9px;
+      background: rgba(28, 28, 30, 0.90);
+      backdrop-filter: blur(18px) saturate(180%);
+      -webkit-backdrop-filter: blur(18px) saturate(180%);
+      border: 0.5px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22), 0 2px 5px rgba(0, 0, 0, 0.10);
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 400;
+      line-height: 1.45;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(3px) scale(0.97);
+      transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      word-break: break-word;
+    }
+    .ios-hover-tooltip.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
 
     /* ========== 1:1 还原 iOS 26/27 右下角高透折射液态玻璃胶囊栏（默认展开，点最下方纯Icon按钮收起，移到右边缘自动展开） ========== */
@@ -1816,20 +1851,20 @@
 
   <header class="ios-navbar" id="topSubNavbar">
     <div class="ios-nav-left">
-      <button class="ios-area-dropdown-btn" onclick="openAreaSelector()" id="btnAreaSelector" title="选择需要对比分析的设计图区域">
+      <button class="ios-area-dropdown-btn" onclick="openAreaSelector()" id="btnAreaSelector" data-tip="选择需要对比分析的页面、大分区或具体画板范围">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
         <span id="areaDropdownLabel">分析区域</span>
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </button>
 
-      <button class="ios-filter-btn" onclick="openFilterModal()" title="配置自动屏蔽关键词与检测类别">
+      <button class="ios-filter-btn" onclick="openFilterModal()" data-tip="配置自动跳过的屏蔽词（如状态栏、导航栏）以及需要检测的属性类别">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
         <span>过滤</span>
       </button>
 
       <!-- 仅当【待打标】有列表项时在顶栏显示轻量「刷新」按钮，其余列表操作放到列表头行内避免挤压顶栏 -->
       <div class="ios-pending-only-tools" id="subBarPending">
-        <button class="ios-refresh-btn" id="btnQuickRefresh" onclick="triggerRefreshLastArea()" title="重新扫描比对已选区域改动">
+        <button class="ios-refresh-btn" id="btnQuickRefresh" onclick="triggerRefreshLastArea()" data-tip="重新扫描当前已选区域，识别最新设计稿改动">
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
           <span>刷新</span>
         </button>
@@ -1837,11 +1872,11 @@
     </div>
 
     <div class="ios-nav-right">
-      <button class="ios-pill-btn" onclick="triggerManualTag()" title="读取已在画布添加的备注并快速手动打标">
+      <button class="ios-pill-btn" onclick="triggerManualTag()" data-tip="选中画布上已添加 Figma 备注的图层后点击，直接收录进开发跟进与修改日志，并自动学习你的常用语">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
         <span>手动打标</span>
       </button>
-      <button class="ios-minimize-icon-btn" onclick="enterMiniMode()" title="缩小为超小双图标浮窗">
+      <button class="ios-minimize-icon-btn" onclick="enterMiniMode()" data-tip="缩小为两个正圆纯图标迷你浮窗，不挡画布且支持一键快速对比选中对象">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
       </button>
     </div>
@@ -2061,11 +2096,11 @@
     <div class="ios-liquid-bottom-stack" id="liquidBottomStack" onmouseenter="onLiquidStackMouseEnter()" onmouseleave="onLiquidStackMouseLeave()">
       <!-- 切换到【开发跟进】时叠在主导航正上方的竖排子胶囊（待改 / 已完，无角标） -->
       <div class="ios-liquid-capsule ios-followup-sub-capsule" id="followUpVerticalDock">
-        <button type="button" class="ios-liquid-btn active" id="vDockActiveBtn" onclick="switchFollowUpSubTab('active')" title="查看待修改项">
+        <button type="button" class="ios-liquid-btn active" id="vDockActiveBtn" onclick="switchFollowUpSubTab('active')" data-tip="查看开发尚未修改完成的事项">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
           <span class="ios-liquid-btn-label">待改</span>
         </button>
-        <button type="button" class="ios-liquid-btn" id="vDockDoneBtn" onclick="switchFollowUpSubTab('completed')" title="查看已完成项">
+        <button type="button" class="ios-liquid-btn" id="vDockDoneBtn" onclick="switchFollowUpSubTab('completed')" data-tip="查看已勾选确认改完的事项（满 1 天后自动清理）">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
           <span class="ios-liquid-btn-label">已完</span>
         </button>
@@ -2073,22 +2108,22 @@
 
       <!-- 主导航竖排胶囊（待打标 / 开发跟进 / 修改日志，无角标） -->
       <div class="ios-liquid-capsule" id="mainNavCapsule" role="tablist">
-        <button type="button" class="ios-liquid-btn active" id="tabPending" onclick="switchView('pending')" title="待打标改动列表">
+        <button type="button" class="ios-liquid-btn active" id="tabPending" onclick="switchView('pending')" data-tip="查看扫描识别出、尚未提交打标的设计稿改动">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
           <span class="ios-liquid-btn-label">待标</span>
         </button>
-        <button type="button" class="ios-liquid-btn" id="tabFollowUp" onclick="switchView('followUp')" title="开发跟进列表">
+        <button type="button" class="ios-liquid-btn" id="tabFollowUp" onclick="switchView('followUp')" data-tip="跟踪已打标事项的开发进度，打上对勾会自动撤除画布对应备注">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
           <span class="ios-liquid-btn-label">跟进</span>
         </button>
-        <button type="button" class="ios-liquid-btn" id="tabLogs" onclick="switchView('logs')" title="历史修改日志">
+        <button type="button" class="ios-liquid-btn" id="tabLogs" onclick="switchView('logs')" data-tip="查看所有打标修改记录（已确认改完的记录保留 7 天后自动清理）">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
           <span class="ios-liquid-btn-label">日志</span>
         </button>
       </div>
 
       <!-- 最下方独立液态玻璃圆形纯Icon「收起」按钮（点击后收进右边缘，移到右边缘再次自动展开） -->
-      <button type="button" class="ios-liquid-collapse-orb" onclick="collapseLiquidStack(event)" title="收起导航栏到右侧边缘">
+      <button type="button" class="ios-liquid-collapse-orb" onclick="collapseLiquidStack(event)" data-tip="收起导航栏到右侧边缘，鼠标移到右边缘会自动滑出">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>
       </button>
     </div>
@@ -2096,6 +2131,9 @@
 
   <!-- ========== 鼠标右键菜单 (iOS Context Menu) ========== -->
   <div class="ios-context-menu" id="iosContextMenu"></div>
+
+  <!-- ========== 鼠标静止悬浮 1 秒功能解释气泡 ========== -->
+  <div class="ios-hover-tooltip" id="iosHoverTooltip"></div>
 
   <div class="resize-handle resize-handle-l" id="handleL"></div>
   <div class="resize-handle resize-handle-r" id="handleR"></div>
@@ -2304,7 +2342,99 @@
       }
     }
 
+    let hoverTipTimer = null;
+    let activeTipEl = null;
+    let lastTipMouseX = -999;
+    let lastTipMouseY = -999;
+
+    function hideHoverTooltip() {
+      if (hoverTipTimer) {
+        clearTimeout(hoverTipTimer);
+        hoverTipTimer = null;
+      }
+      activeTipEl = null;
+      const tipBox = document.getElementById('iosHoverTooltip');
+      if (tipBox) tipBox.classList.remove('show');
+    }
+
+    function showHoverTooltipForElement(el, clientX, clientY) {
+      if (!el || document.body.classList.contains('mini-mode')) return;
+      const text = el.getAttribute('data-tip');
+      if (!text) return;
+      const tipBox = document.getElementById('iosHoverTooltip');
+      if (!tipBox) return;
+
+      tipBox.textContent = text;
+      tipBox.style.left = '0px';
+      tipBox.style.top = '0px';
+      tipBox.classList.add('show');
+
+      const elRect = el.getBoundingClientRect();
+      const tipRect = tipBox.getBoundingClientRect();
+      const pad = 8;
+
+      let left = elRect.left + elRect.width / 2 - tipRect.width / 2;
+      if (!elRect.width || elRect.width > 240) {
+        left = clientX - tipRect.width / 2;
+      }
+      left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+      let top = elRect.bottom + 7;
+      if (top + tipRect.height > window.innerHeight - pad) {
+        top = Math.max(pad, elRect.top - tipRect.height - 7);
+      }
+
+      tipBox.style.left = `${Math.round(left)}px`;
+      tipBox.style.top = `${Math.round(top)}px`;
+    }
+
+    function setupHoverTooltipEngine() {
+      document.addEventListener('mousemove', (e) => {
+        if (document.body.classList.contains('mini-mode')) return;
+        const rawTarget = e.target && e.target.closest ? e.target.closest('[data-tip], button[title], select[title]') : null;
+        if (rawTarget && rawTarget.hasAttribute('title') && !rawTarget.closest('.mini-container')) {
+          const t = rawTarget.getAttribute('title');
+          if (t) rawTarget.setAttribute('data-tip', t);
+          rawTarget.removeAttribute('title');
+        }
+        const tipEl = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+        const movedDist = Math.hypot(e.clientX - lastTipMouseX, e.clientY - lastTipMouseY);
+
+        if (tipEl === activeTipEl && movedDist < 3) {
+          return;
+        }
+
+        lastTipMouseX = e.clientX;
+        lastTipMouseY = e.clientY;
+
+        const tipBox = document.getElementById('iosHoverTooltip');
+        if (tipBox) tipBox.classList.remove('show');
+        if (hoverTipTimer) {
+          clearTimeout(hoverTipTimer);
+          hoverTipTimer = null;
+        }
+
+        activeTipEl = tipEl;
+        if (!tipEl) return;
+
+        const snapX = e.clientX;
+        const snapY = e.clientY;
+        hoverTipTimer = setTimeout(() => {
+          hoverTipTimer = null;
+          if (activeTipEl === tipEl && document.body.contains(tipEl)) {
+            showHoverTooltipForElement(tipEl, snapX, snapY);
+          }
+        }, 1000);
+      }, { passive: true });
+
+      ['mousedown', 'wheel', 'keydown', 'mouseleave'].forEach((evName) => {
+        window.addEventListener(evName, () => hideHoverTooltip(), { passive: true });
+      });
+      window.addEventListener('scroll', () => hideHoverTooltip(), true);
+    }
+
     function hideContextMenu() {
+      hideHoverTooltip();
       const menu = document.getElementById('iosContextMenu');
       if (menu) menu.classList.remove('open');
     }
@@ -2312,6 +2442,7 @@
     function openContextMenu(e, items) {
       e.preventDefault();
       e.stopPropagation();
+      hideHoverTooltip();
       const menu = document.getElementById('iosContextMenu');
       if (!menu) return;
       menu.innerHTML = '';
@@ -2325,6 +2456,9 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ios-ctx-item' + (entry.danger ? ' danger' : '');
+        if (entry.tip) {
+          btn.setAttribute('data-tip', entry.tip);
+        }
         btn.innerHTML = entry.labelHtml;
         btn.onclick = (ev) => {
           ev.stopPropagation();
@@ -2335,8 +2469,8 @@
       });
       menu.classList.add('open');
       const rect = menu.getBoundingClientRect();
-      const maxX = Math.max(8, window.innerWidth - (rect.width || 210) - 8);
-      const maxY = Math.max(8, window.innerHeight - (rect.height || 150) - 8);
+      const maxX = Math.max(8, window.innerWidth - (rect.width || 145) - 8);
+      const maxY = Math.max(8, window.innerHeight - (rect.height || 140) - 8);
       menu.style.left = Math.min(e.clientX, maxX) + 'px';
       menu.style.top = Math.min(e.clientY, maxY) + 'px';
     }
@@ -2390,6 +2524,7 @@
     window.addEventListener('load', () => {
       parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
       setupWindowResizeHandlers();
+      setupHoverTooltipEngine();
       const mainContentEl = document.getElementById('mainContent');
       if (mainContentEl) {
         mainContentEl.addEventListener('scroll', handleMainContentScroll, { passive: true });
@@ -2830,13 +2965,13 @@
       const inlineListToolsHtml = `
         <div class="ios-batch-inline-tools">
           <div class="ios-viewmode-switch">
-            <button type="button" class="ios-viewmode-btn ${pendingGroupMode === 'module' ? 'active' : ''}" onclick="switchPendingGroupMode('module')">按模块</button>
-            <button type="button" class="ios-viewmode-btn ${pendingGroupMode === 'category' ? 'active' : ''}" onclick="switchPendingGroupMode('category')">按分类</button>
+            <button type="button" class="ios-viewmode-btn ${pendingGroupMode === 'module' ? 'active' : ''}" onclick="switchPendingGroupMode('module')" data-tip="按页面中的业务大模块分组归拢改动">按模块</button>
+            <button type="button" class="ios-viewmode-btn ${pendingGroupMode === 'category' ? 'active' : ''}" onclick="switchPendingGroupMode('category')" data-tip="按文字、颜色、圆角、组件增删等属性类型分组展示">按分类</button>
           </div>
-          <button type="button" class="ios-clear-btn" onclick="toggleSelectAllPending()" title="全选或取消全选待打标项">
+          <button type="button" class="ios-clear-btn" onclick="toggleSelectAllPending()" data-tip="全选或取消全选当前列表中的所有待打标项">
             <span>${allSelected ? '取消全选' : '全选'}</span>
           </button>
-          <button type="button" class="ios-clear-btn" onclick="triggerClearPending()" title="清空待打标列表并将当前状态存为新对比起点">
+          <button type="button" class="ios-clear-btn" onclick="triggerClearPending()" data-tip="清空所有待打标项，并将当前画布状态存为新对比起点">
             <span>清空</span>
           </button>
         </div>
@@ -3002,7 +3137,7 @@
         const btnTagGroup = document.createElement('button');
         btnTagGroup.type = 'button';
         btnTagGroup.className = 'ios-inline-tag-btn';
-        btnTagGroup.title = '将该模块内的全部改动立即汇总挂到大模块外框上';
+        btnTagGroup.setAttribute('data-tip', '将该模块内的全部改动自动汇总为一条备注，挂到大模块外框上');
         btnTagGroup.textContent = '打标';
         btnTagGroup.onclick = (e) => {
           e.stopPropagation();
@@ -3012,7 +3147,7 @@
         const btnLocateGroup = document.createElement('button');
         btnLocateGroup.type = 'button';
         btnLocateGroup.className = 'ios-row-tail-btn';
-        btnLocateGroup.title = '定位到大模块区域（右键查看更多操作）';
+        btnLocateGroup.setAttribute('data-tip', '在画布中定位并放大到此大模块（在卡片上点右键可打开更多操作）');
         btnLocateGroup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
         btnLocateGroup.onclick = (e) => {
           e.stopPropagation();
@@ -3022,7 +3157,7 @@
         const btnIgnoreGroup = document.createElement('button');
         btnIgnoreGroup.type = 'button';
         btnIgnoreGroup.className = 'ios-row-tail-btn';
-        btnIgnoreGroup.title = '忽略本组所有改动（永久删除并存为新起点）';
+        btnIgnoreGroup.setAttribute('data-tip', '忽略并永久删除本组所有改动，存入对比基准不再重复提示');
         btnIgnoreGroup.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
         btnIgnoreGroup.onclick = (e) => {
           e.stopPropagation();
@@ -3048,14 +3183,18 @@
         hRight.appendChild(btnIgnoreGroup);
         hRight.appendChild(chevron);
 
-        header.title = '左键展开/收起，鼠标右键可屏蔽此类模块或将画板设为新起点';
+        const svgBan = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><line x1="5.7" y1="5.7" x2="18.3" y2="18.3"></line></svg>`;
+        const svgFlag = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>`;
+        const svgLocate = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line></svg>`;
+        const svgTrash = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+
         header.oncontextmenu = (e) => {
           const firstScreenId = group.items[0] ? group.items[0].screenId : '';
-          const firstScreenName = group.items[0] ? group.items[0].screenName : '当前画板';
           const ctxItems = [];
           if (pendingGroupMode === 'module' && group.title) {
             ctxItems.push({
-              labelHtml: `<span>🚫 屏蔽「${escapeHtml(group.title)}」同类模块</span>`,
+              labelHtml: `${svgBan}<span>屏蔽此模块</span>`,
+              tip: '将该模块名称加入屏蔽词，后续扫描会自动跳过所有同名模块',
               onClick: () => {
                 parent.postMessage({ pluginMessage: { type: 'BLOCK_KEYWORD_QUICK', keyword: group.title } }, '*');
               }
@@ -3063,14 +3202,16 @@
           }
           if (firstScreenId) {
             ctxItems.push({
-              labelHtml: `<span>🚩 将画板「${escapeHtml(firstScreenName)}」设为新起点</span>`,
+              labelHtml: `${svgFlag}<span>设为新起点</span>`,
+              tip: '把当前所属画板保存为最新对比起点，并清除该画板的现有待打标项',
               onClick: () => {
                 parent.postMessage({ pluginMessage: { type: 'RESET_SINGLE_SCREEN_BASELINE', screenId: firstScreenId } }, '*');
               }
             });
           }
           ctxItems.push({
-            labelHtml: `<span>🎯 在画布中定位该模块</span>`,
+            labelHtml: `${svgLocate}<span>定位到画布</span>`,
+            tip: '在 Figma 画布中选中并居中放大显示该模块',
             onClick: () => {
               parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: group.targetNodeId } }, '*');
             }
@@ -3078,7 +3219,8 @@
           ctxItems.push({ divider: true });
           ctxItems.push({
             danger: true,
-            labelHtml: `<span>✕ 忽略并删除本组 (${group.items.length}项)</span>`,
+            labelHtml: `${svgTrash}<span>忽略并删除</span>`,
+            tip: '忽略本模块内的改动并存入对比基准，后续不再重复弹出',
             onClick: () => {
               const idsToRemove = group.items.map(i => i.id);
               const removeSet = new Set(idsToRemove);
@@ -3227,7 +3369,7 @@
             const btnTagItem = document.createElement('button');
             btnTagItem.type = 'button';
             btnTagItem.className = 'ios-inline-tag-btn';
-            btnTagItem.title = '立即将该条改动精准挂到对应的具体子元素上';
+            btnTagItem.setAttribute('data-tip', '立即将此条改动精准挂到画布对应的具体子元素上');
             btnTagItem.textContent = '打标';
             btnTagItem.onclick = (e) => {
               e.stopPropagation();
@@ -3237,7 +3379,7 @@
             const btnLocateItem = document.createElement('button');
             btnLocateItem.type = 'button';
             btnLocateItem.className = 'ios-row-tail-btn';
-            btnLocateItem.title = '定位到具体子元素（右键查看更多操作）';
+            btnLocateItem.setAttribute('data-tip', '在画布中定位并放大到此具体子元素（在行内点右键可打开更多操作）');
             btnLocateItem.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
             btnLocateItem.onclick = (e) => {
               e.stopPropagation();
@@ -3247,7 +3389,7 @@
             const btnIgnoreItem = document.createElement('button');
             btnIgnoreItem.type = 'button';
             btnIgnoreItem.className = 'ios-row-tail-btn';
-            btnIgnoreItem.title = '忽略此项改动（永久删除并存为新起点）';
+            btnIgnoreItem.setAttribute('data-tip', '忽略并永久删除此条改动，存入对比基准不再重复提示');
             btnIgnoreItem.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
             btnIgnoreItem.onclick = (e) => {
               e.stopPropagation();
@@ -3261,12 +3403,12 @@
             tail.appendChild(btnLocateItem);
             tail.appendChild(btnIgnoreItem);
 
-            row.title = '鼠标右键可屏蔽此类图层或将所属画板设为新起点';
             row.oncontextmenu = (e) => {
               const ctxItems = [];
               if (item.targetNodeName) {
                 ctxItems.push({
-                  labelHtml: `<span>🚫 屏蔽「${escapeHtml(item.targetNodeName)}」同类图层</span>`,
+                  labelHtml: `${svgBan}<span>屏蔽此图层</span>`,
+                  tip: '将该图层名称加入屏蔽词，后续扫描会自动跳过所有同名图层',
                   onClick: () => {
                     parent.postMessage({ pluginMessage: { type: 'BLOCK_KEYWORD_QUICK', keyword: item.targetNodeName } }, '*');
                   }
@@ -3274,7 +3416,8 @@
               }
               if (item.moduleName && item.moduleName !== item.targetNodeName) {
                 ctxItems.push({
-                  labelHtml: `<span>🚫 屏蔽「${escapeHtml(item.moduleName)}」所属模块</span>`,
+                  labelHtml: `${svgBan}<span>屏蔽此模块</span>`,
+                  tip: '将所属大模块加入屏蔽词，后续扫描会自动跳过该模块',
                   onClick: () => {
                     parent.postMessage({ pluginMessage: { type: 'BLOCK_KEYWORD_QUICK', keyword: item.moduleName } }, '*');
                   }
@@ -3282,14 +3425,16 @@
               }
               if (item.screenId) {
                 ctxItems.push({
-                  labelHtml: `<span>🚩 将画板「${escapeHtml(item.screenName || '当前画板')}」设为新起点</span>`,
+                  labelHtml: `${svgFlag}<span>设为新起点</span>`,
+                  tip: '把所属画板保存为最新对比起点，并清除该画板的现有待打标项',
                   onClick: () => {
                     parent.postMessage({ pluginMessage: { type: 'RESET_SINGLE_SCREEN_BASELINE', screenId: item.screenId } }, '*');
                   }
                 });
               }
               ctxItems.push({
-                labelHtml: `<span>🎯 在画布中定位该图层</span>`,
+                labelHtml: `${svgLocate}<span>定位到画布</span>`,
+                tip: '在 Figma 画布中选中并居中放大显示该具体图层',
                 onClick: () => {
                   parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
                 }
@@ -3297,7 +3442,8 @@
               ctxItems.push({ divider: true });
               ctxItems.push({
                 danger: true,
-                labelHtml: `<span>✕ 忽略并删除此项</span>`,
+                labelHtml: `${svgTrash}<span>忽略并删除</span>`,
+                tip: '忽略此条改动并存入对比基准，后续不再重复弹出',
                 onClick: () => {
                   appState.pendingItems = appState.pendingItems.filter(i => i.id !== item.id);
                   updateUI();
