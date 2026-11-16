@@ -5,6 +5,9 @@ import {
   LEGACY_PAGE_STATE_KEYS,
   FILTER_RULES_PLUGIN_DATA_KEY,
   USER_PHRASE_MEMORY_KEY,
+  SYNC_CHANNEL_PLUGIN_DATA_KEY,
+  FrontendSyncPayload,
+  applyFrontendSyncPayloadToState,
   UserPhraseMemory,
   DEFAULT_USER_PHRASE_MEMORY,
   learnFromUserPhrase,
@@ -35,6 +38,8 @@ import {
   isComponentLibraryScreen,
   getItemIgnoreSignature,
   isBlockedByKeyword,
+  isMatchedByCustomRules,
+  CustomFilterRule,
   RawElementDiff,
 } from './core';
 
@@ -52,11 +57,89 @@ figma.showUI(__html__, {
 let isAnalyzing = false;
 let isAnalysisPaused = false;
 let isAnalysisCancelled = false;
+let isUiTabHidden = false;
+let isTimerThrottled = false;
+let lastRealYieldEndMs = Date.now();
+let pendingYieldResolvers: Array<() => void> = [];
 let savedWindowSize = { width: FULL_WIDTH, height: FULL_HEIGHT };
+
+function flushPendingYields() {
+  if (pendingYieldResolvers.length === 0) return;
+  const list = pendingYieldResolvers;
+  pendingYieldResolvers = [];
+  for (const r of list) {
+    try {
+      r();
+    } catch (_e) {}
+  }
+}
+
+/**
+ * 专门用于前台交互动画帧让出（如刚开始分析、首次打开插件、加载重型页面前后），
+ * 确保 Figma 主线程和插件 UI 有充足时间完成首帧绘制与输入事件响应。
+ */
+async function yieldForUiPaint(ms: number = 24): Promise<void> {
+  if (isUiTabHidden || isTimerThrottled) {
+    await Promise.resolve();
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      lastRealYieldEndMs = Date.now();
+      resolve();
+    };
+    pendingYieldResolvers.push(done);
+    setTimeout(done, ms);
+  });
+}
+
+/**
+ * 智能让出调度器：
+ * 1. 当前台可见且定时器未被节流时，每满 24ms 真实 CPU 计算通过 postMessage 通道 + 4ms 定时器双路竞速让出（绝不将等待耗时计入工作耗时），保证 Figma 画布平移缩放全程丝滑不卡顿；
+ * 2. 当切换到其他 Figma 项目标签页（isUiTabHidden 或检测到 setTimeout 被节流 >45ms）时，立即切换为纯微任务（Promise.resolve）后台全速模式，彻底绕开 Electron/Chromium 后台标签页 setTimeout 冻结！
+ */
+async function yieldToHost(): Promise<void> {
+  if (isUiTabHidden || isTimerThrottled) {
+    await Promise.resolve();
+    return;
+  }
+
+  const now = Date.now();
+  if (now - lastRealYieldEndMs < 24) {
+    await Promise.resolve();
+    return;
+  }
+
+  const waitStartMs = Date.now();
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      const elapsed = Date.now() - waitStartMs;
+      if (elapsed > 45) {
+        isTimerThrottled = true;
+      }
+      lastRealYieldEndMs = Date.now();
+      resolve();
+    };
+    pendingYieldResolvers.push(done);
+    try {
+      figma.ui.postMessage({ type: '__YIELD_PING__' });
+    } catch (_e) {}
+    setTimeout(done, 4);
+  });
+}
 
 async function checkPauseOrCancel(): Promise<boolean> {
   while (isAnalysisPaused && !isAnalysisCancelled) {
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise<void>((r) => {
+      pendingYieldResolvers.push(r);
+      setTimeout(r, 80);
+    });
   }
   return isAnalysisCancelled;
 }
@@ -113,6 +196,7 @@ function loadFilterRules(): FilterRulesConfig {
           blockedKeywords: Array.isArray(parsed.blockedKeywords)
             ? parsed.blockedKeywords
             : [...DEFAULT_FILTER_RULES.blockedKeywords],
+          customRules: Array.isArray(parsed.customRules) ? parsed.customRules : [],
         };
       }
     }
@@ -120,6 +204,7 @@ function loadFilterRules(): FilterRulesConfig {
   return {
     ...DEFAULT_FILTER_RULES,
     blockedKeywords: [...DEFAULT_FILTER_RULES.blockedKeywords],
+    customRules: [],
   };
 }
 
@@ -159,6 +244,32 @@ function saveUserPhraseMemory(memory: UserPhraseMemory): void {
   } catch (_e) {}
 }
 
+/**
+ * 获取或生成当前 Figma 文件的唯一协同频道 ID（写入 figma.root.pluginData，前端开发在只读模式下也能直接读取到同一频道号）
+ */
+function ensureSyncChannelId(): string {
+  try {
+    const existing = (figma.root.getPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY) || '').trim();
+    if (existing && existing.length >= 8) {
+      return existing;
+    }
+  } catch (_e) {}
+
+  const rootName = String(figma.root.name || 'figma').replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '');
+  let hash = 2166136261;
+  const seedStr = `${rootName}_${figma.root.children.map((p) => p.id).join('_')}`;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const deterministicHex = (hash >>> 0).toString(16).padStart(8, '0');
+  const channelId = `qxj_dabiao_v2_${deterministicHex}`;
+  try {
+    figma.root.setPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY, channelId);
+  } catch (_e) {}
+  return channelId;
+}
+
 function isPendingItemAllowedByFilterRules(
   item: PendingTagItem,
   rules: FilterRulesConfig,
@@ -170,6 +281,22 @@ function isPendingItemAllowedByFilterRules(
 
   if (
     isBlockedByKeyword(item.targetNodeName, item.moduleName || '', item.screenName, rules.blockedKeywords)
+  ) {
+    return false;
+  }
+
+  if (
+    isMatchedByCustomRules(
+      {
+        nodeName: item.targetNodeName,
+        moduleName: item.moduleName,
+        screenName: item.screenName,
+        category: item.category,
+        description: item.description,
+        deltaPx: item.deltaPx,
+      },
+      rules.customRules
+    )
   ) {
     return false;
   }
@@ -196,6 +323,7 @@ function loadGlobalTagState(): PageTagState {
   const mergedLogMap = new Map<string, LogItem>();
   const ignoredSigSet = new Set<string>();
   let lastSelectedScreenIds: string[] | undefined;
+  let hasCustomAreaSelection = false;
   let lastAnalysisSummary: PageTagState['lastAnalysisSummary'] | undefined;
   const filterRules = loadFilterRules();
 
@@ -220,6 +348,7 @@ function loadGlobalTagState(): PageTagState {
         parsed.lastSelectedScreenIds.length > 0
       ) {
         lastSelectedScreenIds = parsed.lastSelectedScreenIds;
+        hasCustomAreaSelection = Boolean(parsed.hasCustomAreaSelection);
       }
       if (!lastAnalysisSummary && parsed.lastAnalysisSummary) {
         lastAnalysisSummary = parsed.lastAnalysisSummary;
@@ -269,6 +398,7 @@ function loadGlobalTagState(): PageTagState {
     followUpItems: Array.from(mergedFollowUpMap.values()),
     logItems: Array.from(mergedLogMap.values()),
     lastSelectedScreenIds,
+    hasCustomAreaSelection,
     lastAnalysisSummary,
     ignoredSignatures: Array.from(ignoredSigSet).slice(-2000),
   };
@@ -669,6 +799,8 @@ function findOwningPage(node: BaseNode): PageNode | null {
   return null;
 }
 
+const loadedPageSectionsCache = new Map<string, AreaPageGroup['sections']>();
+
 function buildQuickAreaCatalog(): {
   pages: AreaPageGroup[];
   currentPageScreenIds: string[];
@@ -679,7 +811,11 @@ function buildQuickAreaCatalog(): {
 
   for (const page of figma.root.children) {
     if (page.id === figma.currentPage.id) {
-      const { sections } = extractSectionsForPage(page);
+      let sections: AreaPageGroup['sections'] = [];
+      try {
+        sections = extractSectionsForPage(page).sections;
+        loadedPageSectionsCache.set(page.id, sections);
+      } catch (_e) {}
       const ids: string[] = [];
       for (const sec of sections) {
         for (const s of sec.screens) {
@@ -693,6 +829,13 @@ function buildQuickAreaCatalog(): {
         isLoaded: true,
         sections,
       });
+    } else if (loadedPageSectionsCache.has(page.id)) {
+      pages.push({
+        id: page.id,
+        name: page.name,
+        isLoaded: true,
+        sections: loadedPageSectionsCache.get(page.id) || [],
+      });
     } else {
       pages.push({
         id: page.id,
@@ -703,10 +846,13 @@ function buildQuickAreaCatalog(): {
     }
   }
 
-  const selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
-    id: s.id,
-    name: s.name || '未命名画板',
-  }));
+  let selScreens: Array<{ id: string; name: string }> = [];
+  try {
+    selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
+      id: s.id,
+      name: s.name || '未命名画板',
+    }));
+  } catch (_e) {}
 
   return {
     pages,
@@ -737,9 +883,14 @@ function getSelectionSummaryForMini(): {
 async function syncFollowUpWithCanvasAnnotations(state: PageTagState): Promise<boolean> {
   let changed = false;
   const nowMs = Date.now();
+  let checkedCount = 0;
 
   for (const item of state.followUpItems) {
     if (item.completed) continue;
+    checkedCount++;
+    if (checkedCount % 12 === 0) {
+      await yieldToHost();
+    }
     const node = await figma.getNodeByIdAsync(item.targetNodeId);
     if (!node || (node as any).removed) {
       item.completed = true;
@@ -803,28 +954,39 @@ async function nodeStillHasAnnotationOnCanvas(nodeId: string): Promise<boolean> 
 }
 
 async function sendInitialStateToUI() {
+  // 1. 先让出 16ms 给插件窗口完成首帧显示，避免刚点开插件时画面卡顿
+  await yieldForUiPaint(16);
+
+  if (typeof (figma.currentPage as any).loadAsync === 'function') {
+    try {
+      await (figma.currentPage as any).loadAsync();
+      await yieldForUiPaint(12);
+    } catch (_e) {}
+  }
+
   let state = loadGlobalTagState();
   const nowMs = Date.now();
 
   const cleanupRes = runAutoCleanupOnState(state, nowMs);
   state = cleanupRes.cleanedState;
 
-  if (cleanupRes.expiredPendingItems.length > 0) {
-    await mergePendingItemsIntoBaseline(cleanupRes.expiredPendingItems);
-  }
-
-  await syncFollowUpWithCanvasAnnotations(state);
-
   const catalog = buildQuickAreaCatalog();
 
-  if (!state.lastSelectedScreenIds || state.lastSelectedScreenIds.length === 0) {
+  if (
+    !state.hasCustomAreaSelection ||
+    !state.lastSelectedScreenIds ||
+    state.lastSelectedScreenIds.length === 0
+  ) {
     state.lastSelectedScreenIds = catalog.currentPageScreenIds;
+    state.hasCustomAreaSelection = false;
   }
 
   saveGlobalTagState(state);
   const filterRules = loadFilterRules();
   const phraseMemory = loadUserPhraseMemory();
+  const syncChannelId = ensureSyncChannelId();
 
+  // 2. 立即向 UI 发送初始状态并渲染界面，绝不阻塞等待画布节点逐个校验
   figma.ui.postMessage({
     type: 'INIT_READY',
     currentPageId: figma.currentPage.id,
@@ -833,22 +995,42 @@ async function sendInitialStateToUI() {
     state,
     filterRules,
     phraseMemory,
+    syncChannelId,
     selectionSummary: getSelectionSummaryForMini(),
   });
+
+  // 3. 将过期清理合入与跟进状态后台校验放到首屏渲染之后分片异步执行
+  setTimeout(async () => {
+    try {
+      if (isAnalyzing) return;
+      if (cleanupRes.expiredPendingItems.length > 0) {
+        await mergePendingItemsIntoBaseline(cleanupRes.expiredPendingItems);
+      }
+      if (isAnalyzing) return;
+      const changed = await syncFollowUpWithCanvasAnnotations(state);
+      if (changed && !isAnalyzing) {
+        saveGlobalTagState(state);
+        figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+      }
+    } catch (_e) {}
+  }, 120);
 }
+
+let lastProgressPayload: any = null;
 
 async function runBackgroundAnalysisOnScreenIds(
   targetScreenIds: string[],
   allowedSubtreeNodeIds?: Set<string>,
-  fromMiniMode: boolean = false
+  fromMiniMode: boolean = false,
+  scopePersistence: 'keep' | 'custom_area' = 'keep'
 ) {
   if (isAnalyzing) return;
   const uniqueIds = Array.from(new Set(targetScreenIds)).filter(Boolean);
   if (uniqueIds.length === 0) {
-    figma.notify('请先在区域选择器中勾选至少一张设计图');
+    figma.notify('请先选择至少一张画板');
     figma.ui.postMessage({
       type: 'TOAST_HINT',
-      message: '请先在区域选择器中勾选至少一张设计图',
+      message: '请先选择至少一张画板',
     });
     return;
   }
@@ -857,23 +1039,47 @@ async function runBackgroundAnalysisOnScreenIds(
   isAnalyzing = true;
   isAnalysisPaused = false;
   isAnalysisCancelled = false;
-  let state = loadGlobalTagState();
-  const filterRules = loadFilterRules();
-  const ignoredSet = new Set<string>(state.ignoredSignatures || []);
-  if (!allowedSubtreeNodeIds) {
-    state.lastSelectedScreenIds = uniqueIds;
-    saveGlobalTagState(state);
-  }
+  lastRealYieldEndMs = Date.now();
+
+  // 1. 第一时间向 UI 发送 ANALYSIS_STARTED 并立刻让出 28ms，让进度条卡片瞬间上屏，避免在 (0 / 528) 准备中假死
+  lastProgressPayload = {
+    type: 'ANALYSIS_PROGRESS',
+    percent: 5,
+    currentIndex: 1,
+    totalScreens: uniqueIds.length,
+    screenName: '准备中...',
+  };
 
   figma.ui.postMessage({
     type: 'ANALYSIS_STARTED',
     totalScreens: uniqueIds.length,
   });
 
+  await yieldForUiPaint(28);
+
+  let state = loadGlobalTagState();
+  const filterRules = loadFilterRules();
+  const ignoredSet = new Set<string>(state.ignoredSignatures || []);
+
+  if (scopePersistence === 'custom_area') {
+    const currentPageIds = buildQuickAreaCatalog().currentPageScreenIds;
+    const isExactCurrentPage =
+      uniqueIds.length === currentPageIds.length &&
+      uniqueIds.every((id) => currentPageIds.includes(id));
+    state.lastSelectedScreenIds = uniqueIds;
+    state.hasCustomAreaSelection = !isExactCurrentPage;
+    saveGlobalTagState(state);
+  }
+
+  await yieldToHost();
+
   try {
     const allDiffs: RawElementDiff[] = [];
     const analyzedScreenIdSet = new Set<string>();
+    const ensuredPageIds = new Set<string>();
     let newlyBaselinesCount = 0;
+    let lastScreenMacroYieldMs = Date.now();
+    let lastProgressPostMs = 0;
 
     for (let i = 0; i < uniqueIds.length; i++) {
       if (await checkPauseOrCancel()) {
@@ -889,18 +1095,38 @@ async function runBackgroundAnalysisOnScreenIds(
       }
 
       const owningPage = findOwningPage(node);
+      if (owningPage && !ensuredPageIds.has(owningPage.id)) {
+        ensuredPageIds.add(owningPage.id);
+        if (typeof (owningPage as any).loadAsync === 'function') {
+          try {
+            await (owningPage as any).loadAsync();
+            // 页面首次加载完底层图树后立即让出 24ms，释放主线程，彻底解决第一次进页面卡死 Figma 的问题
+            await yieldForUiPaint(24);
+          } catch (_e) {}
+        }
+      }
       const pageName = owningPage ? owningPage.name : figma.currentPage.name;
       const isCompLib = isComponentLibraryScreen(node, pageName);
 
-      figma.ui.postMessage({
+      lastProgressPayload = {
         type: 'ANALYSIS_PROGRESS',
         percent: Math.max(5, basePercent),
         currentIndex: i + 1,
         totalScreens: uniqueIds.length,
-        screenName: node.name || '设计图',
-      });
+        screenName: node.name || '未命名画板',
+      };
+      const nowScreenMs = Date.now();
+      if (i === 0 || i === uniqueIds.length - 1 || nowScreenMs - lastProgressPostMs >= 45) {
+        lastProgressPostMs = nowScreenMs;
+        try {
+          figma.ui.postMessage(lastProgressPayload);
+        } catch (_e) {}
+      }
 
-      await new Promise((resolve) => setTimeout(resolve, 8));
+      if (i === 0 || nowScreenMs - lastScreenMacroYieldMs >= 24) {
+        await yieldToHost();
+        lastScreenMacroYieldMs = Date.now();
+      }
       if (await checkPauseOrCancel()) {
         break;
       }
@@ -913,15 +1139,23 @@ async function runBackgroundAnalysisOnScreenIds(
               99,
               basePercent + Math.round((1 / uniqueIds.length) * Math.min(80, processedNodes / 8))
             );
-            figma.ui.postMessage({
+            lastProgressPayload = {
               type: 'ANALYSIS_PROGRESS',
               percent: Math.max(8, subProgress),
               currentIndex: i + 1,
               totalScreens: uniqueIds.length,
-              screenName: node.name || '设计图',
-            });
+              screenName: node.name || '未命名画板',
+            };
+            const sliceNowMs = Date.now();
+            if (sliceNowMs - lastProgressPostMs >= 45) {
+              lastProgressPostMs = sliceNowMs;
+              try {
+                figma.ui.postMessage(lastProgressPayload);
+              } catch (_e) {}
+            }
           },
-          checkPauseOrCancel
+          checkPauseOrCancel,
+          yieldToHost
         );
 
         const baselineCandidates = loadAllScreenBaselineCandidates(node);
@@ -929,6 +1163,7 @@ async function runBackgroundAnalysisOnScreenIds(
         if (baselineCandidates.length === 0) {
           saveScreenBaseline(node, currentSnapshot, true);
           newlyBaselinesCount++;
+          await yieldToHost();
           continue;
         }
 
@@ -970,6 +1205,7 @@ async function runBackgroundAnalysisOnScreenIds(
         // 将匹配到的历史基准平滑同步到 v1.2.0 专属主键
         if (chosenKey !== BASELINE_PLUGIN_DATA_KEY) {
           saveScreenBaseline(node, chosenBaseline, true);
+          await yieldToHost();
         }
 
         for (const d of validDiffs) {
@@ -1020,7 +1256,7 @@ async function runBackgroundAnalysisOnScreenIds(
 
     if (fromMiniMode) {
       const elapsed = Date.now() - analysisStartMs;
-      if (elapsed < 460) {
+      if (elapsed < 460 && !isUiTabHidden && !isTimerThrottled) {
         await new Promise((r) => setTimeout(r, 460 - elapsed));
       }
       figma.ui.resize(savedWindowSize.width, savedWindowSize.height);
@@ -1029,8 +1265,8 @@ async function runBackgroundAnalysisOnScreenIds(
     if (isAnalysisCancelled) {
       const cancelHint =
         allDiffs.length > 0
-          ? `已取消继续扫描，为您保留已检出的 ${state.pendingItems.length} 项改动`
-          : '已取消分析';
+          ? `已停止对比，保留已发现的 ${state.pendingItems.length} 处改动`
+          : '已停止对比';
       figma.notify(cancelHint);
       figma.ui.postMessage({
         type: 'ANALYSIS_CANCELLED',
@@ -1043,11 +1279,11 @@ async function runBackgroundAnalysisOnScreenIds(
 
     let finishHint = '';
     if (newlyBaselinesCount > 0 && allDiffs.length === 0) {
-      finishHint = `已完成 ${newlyBaselinesCount} 张新设计图的首次全量分析并记录初始状态，后续修改后点刷新即可识别`;
+      finishHint = `已记录 ${newlyBaselinesCount} 张画板的当前状态，修改后点「刷新」即可查看变化`;
     } else if (allDiffs.length > 0) {
-      finishHint = `分析完成，发现 ${state.pendingItems.length} 项待打标改动`;
+      finishHint = `对比完成，共 ${state.pendingItems.length} 处待打标改动`;
     } else {
-      finishHint = `分析完成，所选范围暂无新改动`;
+      finishHint = '对比完成，暂无新改动';
     }
 
     figma.notify(finishHint);
@@ -1063,7 +1299,7 @@ async function runBackgroundAnalysisOnScreenIds(
     }
     figma.ui.postMessage({
       type: 'ANALYSIS_ERROR',
-      message: '后台分析过程中遇到问题，请重试',
+      message: '对比未完成，请重试',
       autoExpandFromMini: fromMiniMode,
     });
   } finally {
@@ -1082,14 +1318,16 @@ async function runTargetedMiniSelectionAnalysis() {
   if (sel.length === 0) {
     const state = loadGlobalTagState();
     const fallbackIds =
-      state.lastSelectedScreenIds && state.lastSelectedScreenIds.length > 0
+      state.hasCustomAreaSelection &&
+      state.lastSelectedScreenIds &&
+      state.lastSelectedScreenIds.length > 0
         ? state.lastSelectedScreenIds
         : buildQuickAreaCatalog().currentPageScreenIds;
     if (fallbackIds.length === 0) {
-      figma.notify('当前页面没有可分析的设计图画板');
+      figma.notify('当前页面没有可对比的画板');
       return;
     }
-    await runBackgroundAnalysisOnScreenIds(fallbackIds, undefined, true);
+    await runBackgroundAnalysisOnScreenIds(fallbackIds, undefined, true, 'keep');
     return;
   }
 
@@ -1128,7 +1366,7 @@ async function runTargetedMiniSelectionAnalysis() {
   }
 
   if (owningScreenIds.length === 0) {
-    figma.notify('选中的对象不在任何设计图画板内');
+    figma.notify('选中的图层不在画板内');
     return;
   }
 
@@ -1146,7 +1384,7 @@ async function executeTaggingForPendingItems(
   forceModuleSummary: boolean = false
 ) {
   if (!itemsToSubmit || itemsToSubmit.length === 0) {
-    figma.notify('请先选择需要打标的改动项');
+    figma.notify('请先勾选要打标的改动');
     return;
   }
 
@@ -1222,7 +1460,7 @@ async function executeTaggingForPendingItems(
         await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
       }
 
-      // 更新原跟进记录并移到最前
+      // 更新原跟进记录并移到最前（重新打标后重置前端待验收标记为待改）
       state.followUpItems.splice(existingActiveFollowUpIdx, 1);
       const updatedFollowUp: FollowUpItem = {
         ...existingFollowUp,
@@ -1230,6 +1468,8 @@ async function executeTaggingForPendingItems(
         timestamp: nowFormatted,
         createdAt: nowMs,
         completed: false,
+        devCompleted: false,
+        devCompletedAt: undefined,
       };
       state.followUpItems.unshift(updatedFollowUp);
 
@@ -1243,6 +1483,8 @@ async function executeTaggingForPendingItems(
           timestamp: nowFormatted,
           createdAt: nowMs,
           completed: false,
+          devCompleted: false,
+          devCompletedAt: undefined,
         });
       }
     } else {
@@ -1314,11 +1556,12 @@ async function executeTaggingForPendingItems(
     figma.commitUndo();
   } catch (_ignore) {}
 
-  figma.notify('打标成功');
+  const doneToast = `已打标 ${itemsToSubmit.length} 处改动`;
+  figma.notify(doneToast);
   figma.ui.postMessage({
     type: 'TAG_SUBMIT_SUCCESS',
     state,
-    toastMessage: '打标成功',
+    toastMessage: doneToast,
   });
 
   // 异步将所有已打标项的最新状态并入各自画板基准
@@ -1326,25 +1569,38 @@ async function executeTaggingForPendingItems(
 }
 
 figma.on('selectionchange', () => {
-  const selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
-    id: s.id,
-    name: s.name || '未命名画板',
-  }));
-  figma.ui.postMessage({
-    type: 'SELECTION_SCREENS_UPDATED',
-    selectionScreens: selScreens,
-    selectionSummary: getSelectionSummaryForMini(),
-  });
+  try {
+    const selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
+      id: s.id,
+      name: s.name || '未命名画板',
+    }));
+    figma.ui.postMessage({
+      type: 'SELECTION_SCREENS_UPDATED',
+      selectionScreens: selScreens,
+      selectionSummary: getSelectionSummaryForMini(),
+    });
+  } catch (_e) {}
 });
 
-figma.on('currentpagechange', () => {
-  const catalog = buildQuickAreaCatalog();
-  figma.ui.postMessage({
-    type: 'CATALOG_UPDATED',
-    currentPageId: figma.currentPage.id,
-    currentPageName: figma.currentPage.name,
-    catalog,
-  });
+figma.on('currentpagechange', async () => {
+  try {
+    if (typeof (figma.currentPage as any).loadAsync === 'function') {
+      await (figma.currentPage as any).loadAsync();
+    }
+    const catalog = buildQuickAreaCatalog();
+    const state = loadGlobalTagState();
+    if (!state.hasCustomAreaSelection) {
+      state.lastSelectedScreenIds = catalog.currentPageScreenIds;
+      saveGlobalTagState(state);
+    }
+    figma.ui.postMessage({
+      type: 'CATALOG_UPDATED',
+      currentPageId: figma.currentPage.id,
+      currentPageName: figma.currentPage.name,
+      catalog,
+      state,
+    });
+  } catch (_e) {}
 });
 
 figma.ui.onmessage = async (msg: any) => {
@@ -1364,12 +1620,36 @@ figma.ui.onmessage = async (msg: any) => {
         await (pageNode as any).loadAsync();
       }
       const { sections } = extractSectionsForPage(pageNode);
+      loadedPageSectionsCache.set(pageId, sections);
       figma.ui.postMessage({
         type: 'PAGE_SECTIONS_LOADED',
         pageId,
         sections,
       });
     } catch (_err) {}
+    return;
+  }
+
+  if (msg.type === 'PRELOAD_ALL_PAGES_SECTIONS') {
+    for (const pageNode of figma.root.children) {
+      if (isAnalyzing) break;
+      if (loadedPageSectionsCache.has(pageNode.id)) continue;
+      try {
+        await yieldForUiPaint(16);
+        if (isAnalyzing) break;
+        if (typeof (pageNode as any).loadAsync === 'function') {
+          await (pageNode as any).loadAsync();
+          await yieldForUiPaint(16);
+        }
+        const { sections } = extractSectionsForPage(pageNode);
+        loadedPageSectionsCache.set(pageNode.id, sections);
+        figma.ui.postMessage({
+          type: 'PAGE_SECTIONS_LOADED',
+          pageId: pageNode.id,
+          sections,
+        });
+      } catch (_err) {}
+    }
     return;
   }
 
@@ -1434,39 +1714,90 @@ figma.ui.onmessage = async (msg: any) => {
     return;
   }
 
+  if (msg.type === '__YIELD_PONG__') {
+    if (typeof msg.hidden === 'boolean') {
+      isUiTabHidden = msg.hidden;
+      if (!msg.hidden) {
+        isTimerThrottled = false;
+      }
+    }
+    flushPendingYields();
+    return;
+  }
+
+  if (msg.type === 'UI_TAB_VISIBILITY_CHANGED') {
+    isUiTabHidden = Boolean(msg.hidden);
+    if (!isUiTabHidden) {
+      isTimerThrottled = false;
+    }
+    flushPendingYields();
+    return;
+  }
+
+  if (msg.type === 'UI_TAB_VISIBLE_PING') {
+    isUiTabHidden = false;
+    isTimerThrottled = false;
+    flushPendingYields();
+    if (isAnalyzing && lastProgressPayload) {
+      try {
+        figma.ui.postMessage({
+          ...lastProgressPayload,
+          paused: isAnalysisPaused,
+        });
+      } catch (_e) {}
+    } else {
+      const state = loadGlobalTagState();
+      const catalog = buildQuickAreaCatalog();
+      figma.ui.postMessage({
+        type: 'CATALOG_UPDATED',
+        currentPageId: figma.currentPage.id,
+        currentPageName: figma.currentPage.name,
+        catalog,
+        state,
+        isAnalyzing: false,
+      });
+    }
+    return;
+  }
+
   if (msg.type === 'ANALYZE_CURRENT_SELECTION') {
     const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
     if (selScreens.length === 0) {
-      figma.notify('当前鼠标选中的对象不包含可分析的设计图画板');
+      figma.notify('请先在画布中选中画板或图层');
       figma.ui.postMessage({
         type: 'TOAST_HINT',
-        message: '当前鼠标选中的对象不包含可分析的设计图画板',
+        message: '请先在画布中选中画板或图层',
       });
       return;
     }
     const ids = selScreens.map((s) => s.id);
-    await runBackgroundAnalysisOnScreenIds(ids);
+    // 临时对比当前画布选中项，绝不覆盖默认的「当前页全部画板」范围
+    await runBackgroundAnalysisOnScreenIds(ids, undefined, false, 'keep');
     return;
   }
 
   if (msg.type === 'ANALYZE_SELECTED_SCREENS') {
     const screenIds: string[] = Array.isArray(msg.screenIds) ? msg.screenIds : [];
-    await runBackgroundAnalysisOnScreenIds(screenIds);
+    await runBackgroundAnalysisOnScreenIds(screenIds, undefined, false, 'custom_area');
     return;
   }
 
   if (msg.type === 'REFRESH_LAST_AREA') {
     const state = loadGlobalTagState();
     const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
+    const catalog = buildQuickAreaCatalog();
     let targetIds =
       selScreens.length > 0
         ? selScreens.map((s) => s.id)
-        : state.lastSelectedScreenIds || [];
+        : state.hasCustomAreaSelection &&
+          state.lastSelectedScreenIds &&
+          state.lastSelectedScreenIds.length > 0
+        ? state.lastSelectedScreenIds
+        : catalog.currentPageScreenIds;
     if (targetIds.length === 0) {
-      const catalog = buildQuickAreaCatalog();
       targetIds = catalog.currentPageScreenIds;
     }
-    await runBackgroundAnalysisOnScreenIds(targetIds);
+    await runBackgroundAnalysisOnScreenIds(targetIds, undefined, false, 'keep');
     return;
   }
 
@@ -1494,7 +1825,7 @@ figma.ui.onmessage = async (msg: any) => {
     if (!nodeId) return;
     const node = await figma.getNodeByIdAsync(nodeId);
     if (!node || (node as any).removed || !('visible' in node)) {
-      figma.notify('该对象在画布上已不存在');
+      figma.notify('该图层在画布中已被删除');
       return;
     }
     const owningPage = findOwningPage(node);
@@ -1579,7 +1910,7 @@ figma.ui.onmessage = async (msg: any) => {
       state.ignoredSignatures = Array.from(sigs).slice(-2000);
       saveGlobalTagState(state);
       figma.ui.postMessage({ type: 'STATE_UPDATED', state });
-      figma.notify('已忽略该项改动并永久记入基准');
+      figma.notify('已移除此条改动（后续再改仍会提醒）');
       await mergePendingItemsIntoBaseline([ignoredItem]);
     }
     return;
@@ -1600,7 +1931,7 @@ figma.ui.onmessage = async (msg: any) => {
       state.ignoredSignatures = Array.from(sigs).slice(-2000);
       saveGlobalTagState(state);
       figma.ui.postMessage({ type: 'STATE_UPDATED', state });
-      figma.notify(`已忽略该组 ${toIgnore.length} 项改动并永久记入基准`);
+      figma.notify(`已移除这 ${toIgnore.length} 处改动（后续再改仍会提醒）`);
       await mergePendingItemsIntoBaseline(toIgnore);
     }
     return;
@@ -1619,7 +1950,7 @@ figma.ui.onmessage = async (msg: any) => {
       state.ignoredSignatures = Array.from(sigs).slice(-2000);
       saveGlobalTagState(state);
       figma.ui.postMessage({ type: 'STATE_UPDATED', state });
-      figma.notify(`已清空 ${count} 项待打标记录，当前画板状态已存为最新起点`);
+      figma.notify(`已清空 ${count} 处改动，后续从当前画面重新算起`);
       await mergePendingItemsIntoBaseline(toClear, true);
     }
     return;
@@ -1642,11 +1973,13 @@ figma.ui.onmessage = async (msg: any) => {
     }
     const uniqueIds = Array.from(new Set(targetIds)).filter(Boolean);
     if (uniqueIds.length === 0) {
-      figma.notify('请先在画布上选中或勾选需要设为起点的设计图');
+      figma.notify('请先选择要设为新起点的画板');
       return;
     }
 
     isAnalyzing = true;
+    isAnalysisPaused = false;
+    isAnalysisCancelled = false;
     figma.ui.postMessage({
       type: 'ANALYSIS_STARTED',
       totalScreens: uniqueIds.length,
@@ -1655,25 +1988,67 @@ figma.ui.onmessage = async (msg: any) => {
     try {
       let resetCount = 0;
       const resetIdSet = new Set<string>(uniqueIds);
+      let lastYieldMs = Date.now();
+      let lastProgressPostMs = 0;
+
+      await yieldForUiPaint(24);
 
       for (let i = 0; i < uniqueIds.length; i++) {
+        if (await checkPauseOrCancel()) {
+          break;
+        }
         const sid = uniqueIds[i];
         const node = await figma.getNodeByIdAsync(sid);
         if (!node || (node as any).removed || (node as any).visible === false) continue;
 
         const pct = Math.max(5, Math.round(((i + 1) / uniqueIds.length) * 100));
-        figma.ui.postMessage({
+        lastProgressPayload = {
           type: 'ANALYSIS_PROGRESS',
           percent: pct,
           currentIndex: i + 1,
           totalScreens: uniqueIds.length,
-          screenName: node.name || '设计图',
-        });
+          screenName: node.name || '未命名画板',
+        };
+        const nowMs = Date.now();
+        if (i === 0 || i === uniqueIds.length - 1 || nowMs - lastProgressPostMs >= 45) {
+          lastProgressPostMs = nowMs;
+          figma.ui.postMessage(lastProgressPayload);
+        }
 
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        const snap = await buildScreenSnapshotAsync(node);
-        saveScreenBaseline(node, snap, true);
-        resetCount++;
+        if (i === 0 || nowMs - lastYieldMs >= 24) {
+          await yieldToHost();
+          lastYieldMs = Date.now();
+        }
+        if (await checkPauseOrCancel()) {
+          break;
+        }
+        try {
+          const snap = await buildScreenSnapshotAsync(
+            node,
+            undefined,
+            checkPauseOrCancel,
+            yieldToHost
+          );
+          saveScreenBaseline(node, snap, true);
+          resetCount++;
+          await yieldToHost();
+        } catch (err: any) {
+          if (err && err.message === 'ANALYSIS_CANCELLED') {
+            break;
+          }
+        }
+      }
+
+      if (isAnalysisCancelled) {
+        saveGlobalTagState(state);
+        const cancelHint = `已停止操作（已记录 ${resetCount} 张画板）`;
+        figma.notify(cancelHint);
+        figma.ui.postMessage({
+          type: 'ANALYSIS_CANCELLED',
+          state,
+          hint: cancelHint,
+        });
+        return;
       }
 
       state.lastSelectedScreenIds = uniqueIds;
@@ -1687,7 +2062,7 @@ figma.ui.onmessage = async (msg: any) => {
       };
       saveGlobalTagState(state);
 
-      const hint = `已将 ${resetCount} 张设计图当前状态设为新起点，接下来修改后点刷新即可识别`;
+      const hint = `已将 ${resetCount} 张画板设为新起点，后续修改点「刷新」即可查看变化`;
       figma.notify(hint);
       figma.ui.postMessage({
         type: 'ANALYSIS_FINISHED',
@@ -1697,10 +2072,12 @@ figma.ui.onmessage = async (msg: any) => {
     } catch (_e) {
       figma.ui.postMessage({
         type: 'ANALYSIS_ERROR',
-        message: '设为起点时遇到问题，请重试',
+        message: '操作未完成，请重试',
       });
     } finally {
       isAnalyzing = false;
+      isAnalysisPaused = false;
+      isAnalysisCancelled = false;
     }
     return;
   }
@@ -1709,28 +2086,43 @@ figma.ui.onmessage = async (msg: any) => {
   if (msg.type === 'UPDATE_FILTER_RULES') {
     const currentRules = loadFilterRules();
     const incoming = msg.filterRules || {};
+    const nextCustomRules: CustomFilterRule[] = Array.isArray(incoming.customRules)
+      ? incoming.customRules.filter((r: any) => r && typeof r.label === 'string')
+      : currentRules.customRules || [];
     const nextRules: FilterRulesConfig = {
       ...currentRules,
       ...incoming,
       blockedKeywords: Array.isArray(incoming.blockedKeywords)
         ? incoming.blockedKeywords.map((k: any) => String(k || '').trim()).filter(Boolean)
         : currentRules.blockedKeywords,
+      customRules: nextCustomRules,
     };
     saveFilterRules(nextRules);
 
     const state = loadGlobalTagState();
     const ignoredSet = new Set<string>(state.ignoredSignatures || []);
+    const removedByNewRule = state.pendingItems.filter(
+      (item) => !isPendingItemAllowedByFilterRules(item, nextRules, ignoredSet)
+    );
     state.pendingItems = state.pendingItems.filter((item) =>
       isPendingItemAllowedByFilterRules(item, nextRules, ignoredSet)
     );
     saveGlobalTagState(state);
 
+    const savedMsg =
+      removedByNewRule.length > 0
+        ? `过滤设置已保存，已自动过滤 ${removedByNewRule.length} 处改动`
+        : '过滤设置已保存';
     figma.ui.postMessage({
       type: 'FILTER_RULES_UPDATED',
       filterRules: nextRules,
       state,
+      toastMessage: savedMsg,
     });
-    figma.notify('过滤规则已保存并生效');
+    figma.notify(savedMsg);
+    if (removedByNewRule.length > 0) {
+      await mergePendingItemsIntoBaseline(removedByNewRule);
+    }
     return;
   }
 
@@ -1753,13 +2145,14 @@ figma.ui.onmessage = async (msg: any) => {
     );
     saveGlobalTagState(state);
 
+    const blockToast = `已屏蔽「${kw}」，可在过滤设置中恢复`;
     figma.ui.postMessage({
       type: 'FILTER_RULES_UPDATED',
       filterRules: rules,
       state,
-      toastMessage: `已屏蔽「${kw}」`,
+      toastMessage: blockToast,
     });
-    figma.notify(`已屏蔽「${kw}」`);
+    figma.notify(blockToast);
     if (removedItems.length > 0) {
       await mergePendingItemsIntoBaseline(removedItems);
     }
@@ -1797,119 +2190,176 @@ figma.ui.onmessage = async (msg: any) => {
   }
 
   if (msg.type === 'MANUAL_TAG_FROM_SELECTION') {
-    const selection = figma.currentPage.selection;
-    if (!selection || selection.length === 0) {
-      figma.notify('请先在画布上选中已添加备注的对象');
-      figma.ui.postMessage({
-        type: 'TOAST_HINT',
-        message: '请先在画布上选中已添加备注的对象',
-      });
-      return;
-    }
+    try {
+      const selection = figma.currentPage.selection;
+      if (!selection || selection.length === 0) {
+        figma.notify('请先在画布中选中带有备注的图层');
+        figma.ui.postMessage({
+          type: 'TOAST_HINT',
+          message: '请先在画布中选中带有备注的图层',
+        });
+        return;
+      }
 
-    const annotatedNodes: SceneNode[] = [];
-    const visited = new Set<string>();
-    const stack: SceneNode[] = [...selection];
+      const annotatedNodes: SceneNode[] = [];
+      const annotatedIdSet = new Set<string>();
+      const visited = new Set<string>();
+      const stack: SceneNode[] = [...selection];
 
-    while (stack.length > 0) {
-      const node = stack.pop()!;
-      if (!node || visited.has(node.id)) continue;
-      visited.add(node.id);
+      const hasNonEmptyAnnotation = (n: any): string => {
+        try {
+          const anns = n?.annotations;
+          if (Array.isArray(anns) && anns.length > 0) {
+            const rawNote = anns[0].label || anns[0].labelMarkdown || '';
+            return String(rawNote).trim();
+          }
+        } catch (_e) {}
+        return '';
+      };
 
-      const anns = (node as any).annotations;
-      if (Array.isArray(anns) && anns.length > 0) {
-        const rawNote = anns[0].label || anns[0].labelMarkdown || '';
-        if (String(rawNote).trim() !== '') {
+      while (stack.length > 0) {
+        const node = stack.pop()!;
+        if (!node || visited.has(node.id)) continue;
+        visited.add(node.id);
+
+        if (hasNonEmptyAnnotation(node) !== '' && !annotatedIdSet.has(node.id)) {
+          annotatedIdSet.add(node.id);
           annotatedNodes.push(node);
         }
-      }
 
-      if ('children' in node && Array.isArray((node as any).children)) {
-        for (const child of (node as any).children) {
-          stack.push(child);
+        if ('children' in node && Array.isArray((node as any).children)) {
+          for (const child of (node as any).children) {
+            stack.push(child);
+          }
         }
       }
-    }
 
-    if (annotatedNodes.length === 0) {
-      figma.notify('选中的对象还没有添加 Figma 备注，请先添加备注后再点手动打标');
+      // 若直接选中的内部子图层自身没挂备注，向上查找其所属组件/直接父容器是否挂了备注
+      if (annotatedNodes.length === 0) {
+        for (const selNode of selection) {
+          let curr: BaseNode | null = selNode.parent;
+          while (
+            curr &&
+            curr.type !== 'PAGE' &&
+            curr.type !== 'DOCUMENT' &&
+            curr.type !== 'SECTION'
+          ) {
+            if (hasNonEmptyAnnotation(curr) !== '' && !annotatedIdSet.has(curr.id)) {
+              annotatedIdSet.add(curr.id);
+              annotatedNodes.push(curr as SceneNode);
+              break;
+            }
+            curr = curr.parent;
+          }
+        }
+      }
+
+      if (annotatedNodes.length === 0) {
+        figma.notify('选中的图层还没有 Figma 备注，添加备注后再点「手动打标」');
+        figma.ui.postMessage({
+          type: 'TOAST_HINT',
+          message: '选中的图层还没有 Figma 备注，添加备注后再点「手动打标」',
+        });
+        return;
+      }
+
+      const page = figma.currentPage;
+      const state = loadGlobalTagState();
+      let phraseMemory = loadUserPhraseMemory();
+      const nowMs = Date.now();
+      const nowFormatted = formatTimestampToMinute(nowMs);
+      const updatedScreens = new Map<string, { screen: SceneNode; base: ScreenBaselineData }>();
+
+      for (const node of annotatedNodes) {
+        const rawNote = hasNonEmptyAnnotation(node);
+        const cleanDesc = extractCleanDescriptionFromAnnotation(rawNote) || '手动打标备注';
+        const cleanNodeName = cleanNaturalLayerName(node) || '组件元素';
+        phraseMemory = learnFromUserPhrase(phraseMemory, cleanDesc);
+        const formattedLabel = formatAnnotationLabel(nowFormatted, cleanDesc);
+
+        await setNodeAnnotationSafe(node.id, formattedLabel);
+
+        const owningScreen = findOwningScreen(node);
+        const screenId = owningScreen ? owningScreen.id : page.id;
+        const screenName = owningScreen ? owningScreen.name : page.name;
+
+        if (owningScreen) {
+          let cached = updatedScreens.get(owningScreen.id);
+          if (!cached) {
+            const existingBase = loadScreenBaseline(owningScreen);
+            const base = existingBase || (await buildScreenSnapshotAsync(owningScreen));
+            cached = { screen: owningScreen, base };
+            updatedScreens.set(owningScreen.id, cached);
+          }
+          mergeSingleNodeIntoBaseline(cached.base, owningScreen, node, node.id);
+        }
+
+        state.pendingItems = state.pendingItems.filter((p) => p.targetNodeId !== node.id);
+
+        const existingFollow = state.followUpItems.find(
+          (f) => f.targetNodeId === node.id && !f.completed
+        );
+        if (existingFollow && existingFollow.description === cleanDesc) {
+          existingFollow.timestamp = nowFormatted;
+          existingFollow.targetNodeName = cleanNodeName;
+          existingFollow.screenId = screenId;
+          existingFollow.screenName = screenName;
+          existingFollow.pageName = page.name;
+          continue;
+        }
+
+        state.followUpItems = state.followUpItems.filter(
+          (f) => f.targetNodeId !== node.id || f.completed
+        );
+
+        const recordId = `MANUAL_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+        state.followUpItems.unshift({
+          id: recordId,
+          targetNodeId: node.id,
+          targetNodeName: cleanNodeName,
+          screenId,
+          screenName,
+          pageName: page.name,
+          description: cleanDesc,
+          timestamp: nowFormatted,
+          createdAt: nowMs,
+          completed: false,
+        });
+
+        state.logItems.unshift({
+          id: recordId,
+          targetNodeId: node.id,
+          targetNodeName: cleanNodeName,
+          screenId,
+          screenName,
+          pageName: page.name,
+          description: cleanDesc,
+          timestamp: nowFormatted,
+          createdAt: nowMs,
+          completed: false,
+        });
+      }
+
+      for (const [, entry] of updatedScreens) {
+        entry.base.updatedAt = nowMs;
+        saveScreenBaseline(entry.screen, entry.base);
+      }
+
+      saveGlobalTagState(state);
+      saveUserPhraseMemory(phraseMemory);
+      figma.notify(`已将 ${annotatedNodes.length} 条备注收入「跟进」列表`);
+      figma.ui.postMessage({
+        type: 'MANUAL_TAG_SUCCESS',
+        state,
+        phraseMemory,
+      });
+    } catch (_err) {
+      figma.notify('手动打标未完成，请重试');
       figma.ui.postMessage({
         type: 'TOAST_HINT',
-        message: '选中的对象还没有添加 Figma 备注，请先添加备注后再点手动打标',
-      });
-      return;
-    }
-
-    const page = figma.currentPage;
-    const state = loadGlobalTagState();
-    let phraseMemory = loadUserPhraseMemory();
-    const nowMs = Date.now();
-    const nowFormatted = formatShortTimestamp(nowMs);
-
-    for (const node of annotatedNodes) {
-      const anns = (node as any).annotations;
-      const rawNote = anns[0].label || anns[0].labelMarkdown || '';
-      const cleanDesc = extractCleanDescriptionFromAnnotation(rawNote) || '手动打标备注';
-      const cleanNodeName = cleanNaturalLayerName(node) || '组件元素';
-      phraseMemory = learnFromUserPhrase(phraseMemory, cleanDesc);
-      const formattedLabel = formatAnnotationLabel(nowFormatted, cleanDesc);
-
-      await setNodeAnnotationSafe(node.id, formattedLabel);
-
-      const owningScreen = findOwningScreen(node);
-      const screenId = owningScreen ? owningScreen.id : page.id;
-      const screenName = owningScreen ? owningScreen.name : page.name;
-
-      if (owningScreen) {
-        const snap = await buildScreenSnapshotAsync(owningScreen);
-        const base = loadScreenBaseline(owningScreen) || snap;
-        if (snap.elements[node.id]) {
-          base.elements[node.id] = snap.elements[node.id];
-          saveScreenBaseline(owningScreen, base);
-        }
-      }
-
-      state.pendingItems = state.pendingItems.filter((p) => p.targetNodeId !== node.id);
-      state.followUpItems = state.followUpItems.filter(
-        (f) => f.targetNodeId !== node.id || f.completed
-      );
-
-      const recordId = `MANUAL_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
-      state.followUpItems.unshift({
-        id: recordId,
-        targetNodeId: node.id,
-        targetNodeName: cleanNodeName,
-        screenId,
-        screenName,
-        pageName: page.name,
-        description: cleanDesc,
-        timestamp: nowFormatted,
-        createdAt: nowMs,
-        completed: false,
-      });
-
-      state.logItems.unshift({
-        id: recordId,
-        targetNodeId: node.id,
-        targetNodeName: cleanNodeName,
-        screenId,
-        screenName,
-        pageName: page.name,
-        description: cleanDesc,
-        timestamp: nowFormatted,
-        createdAt: nowMs,
-        completed: false,
+        message: '手动打标未完成，请重试',
       });
     }
-
-    saveGlobalTagState(state);
-    saveUserPhraseMemory(phraseMemory);
-    figma.notify(`已将 ${annotatedNodes.length} 个对象的备注加入【开发跟进】与【修改日志】`);
-    figma.ui.postMessage({
-      type: 'MANUAL_TAG_SUCCESS',
-      state,
-      phraseMemory,
-    });
     return;
   }
 
@@ -1924,7 +2374,7 @@ figma.ui.onmessage = async (msg: any) => {
     const state = loadGlobalTagState();
     state.pendingItems = state.pendingItems.filter((item) => item.screenId !== screenId);
     saveGlobalTagState(state);
-    const sName = node.name || '该画板';
+    const sName = node.name || '当前画板';
     figma.notify(`已将「${sName}」设为新起点`);
     figma.ui.postMessage({
       type: 'STATE_UPDATED',
@@ -1943,24 +2393,100 @@ figma.ui.onmessage = async (msg: any) => {
     const nowMs = Date.now();
     followItem.completed = nextCompleted;
     followItem.completedAt = nextCompleted ? nowMs : undefined;
+    if (!nextCompleted) {
+      followItem.devCompleted = false;
+      followItem.devCompletedAt = undefined;
+    }
 
     const logItem = state.logItems.find((l) => l.id === msg.itemId);
     if (logItem) {
       logItem.completed = nextCompleted;
       logItem.completedAt = nextCompleted ? nowMs : undefined;
+      if (!nextCompleted) {
+        logItem.devCompleted = false;
+        logItem.devCompletedAt = undefined;
+      }
     }
 
     if (nextCompleted) {
       await setNodeAnnotationSafe(followItem.targetNodeId, null);
-      figma.notify('已标记完成，并自动撤除画布上的对应备注');
+      figma.notify('验收通过，画布备注已自动移除');
     } else {
       const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
       await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel);
-      figma.notify('已恢复为待跟进，并重新挂回画布备注');
+      figma.notify('已恢复为待改，画布备注已重新挂回');
     }
 
     saveGlobalTagState(state);
     figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+    return;
+  }
+
+  // 设计师将「待验收」事项退回给前端重新修改（保持画布备注存在）
+  if (msg.type === 'REJECT_DEV_VERIFY_ITEM') {
+    const state = loadGlobalTagState();
+    const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
+    if (!followItem) return;
+
+    followItem.devCompleted = false;
+    followItem.devCompletedAt = undefined;
+    followItem.completed = false;
+    followItem.completedAt = undefined;
+
+    const logItem = state.logItems.find((l) => l.id === msg.itemId);
+    if (logItem) {
+      logItem.devCompleted = false;
+      logItem.devCompletedAt = undefined;
+      logItem.completed = false;
+      logItem.completedAt = undefined;
+    }
+
+    saveGlobalTagState(state);
+    const toastMessage = '已退回「待改」，前端刷新即可重新处理';
+    figma.notify(toastMessage);
+    figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage });
+    return;
+  }
+
+  // 设计师端同步前端开发上传的进度（云端一键拉取或粘贴同步码）
+  if (msg.type === 'APPLY_FRONTEND_SYNC_PAYLOAD') {
+    const payload = msg.payload as FrontendSyncPayload;
+    if (!payload || !Array.isArray(payload.devDoneIds)) {
+      figma.ui.postMessage({
+        type: 'TOAST_HINT',
+        message: '未识别到有效的前端进度数据',
+      });
+      return;
+    }
+
+    const state = loadGlobalTagState();
+    const { updatedCount, revertedCount } = applyFrontendSyncPayloadToState(
+      state,
+      payload,
+      Date.now()
+    );
+    saveGlobalTagState(state);
+
+    let toastMessage = '';
+    if (updatedCount > 0) {
+      toastMessage = `已同步前端进度：新增 ${updatedCount} 项进入「待验收」`;
+    } else if (revertedCount > 0) {
+      toastMessage = `已同步前端进度：${revertedCount} 项恢复为「待改」`;
+    } else {
+      const totalVerify = state.followUpItems.filter((i) => !i.completed && i.devCompleted).length;
+      toastMessage =
+        totalVerify > 0
+          ? `已是最新进度（当前共 ${totalVerify} 项待验收）`
+          : '前端暂无新勾选的已改项';
+    }
+
+    figma.notify(toastMessage);
+    figma.ui.postMessage({
+      type: 'FRONTEND_SYNC_APPLIED',
+      state,
+      updatedCount,
+      toastMessage,
+    });
     return;
   }
 

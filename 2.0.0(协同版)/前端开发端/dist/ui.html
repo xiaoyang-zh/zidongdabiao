@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>设计稿改动跟进 2.0.0（前端开发端）</title>
+  <style>
+    :root {
+      --ios-bg: #F2F2F7;
+      --ios-card: #FFFFFF;
+      --ios-label: #1C1C1E;
+      --ios-secondary: #8E8E93;
+      --ios-tertiary: #C7C7CC;
+      --ios-separator: rgba(60, 60, 67, 0.12);
+      --ios-blue: #007AFF;
+      --ios-green: #34C759;
+      --ios-orange: #FF9500;
+      --ios-purple: #5856D6;
+      --ios-glass-bg: rgba(255, 255, 255, 0.85);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+      background-color: var(--ios-bg);
+      color: var(--ios-label);
+      font-size: 13px;
+      line-height: 1.4;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(60, 60, 67, 0.26);
+      border-radius: 99px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(60, 60, 67, 0.44);
+    }
+
+    /* ========== 顶部单行操作栏（页面/模块筛选 + 搜索 + 刷新 + 上传进度 + 最小化） ========== */
+    .ios-navbar {
+      flex-shrink: 0;
+      background: var(--ios-glass-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 0.5px solid var(--ios-separator);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      z-index: 50;
+    }
+    .ios-nav-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+    }
+    .ios-nav-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .ios-page-select {
+      height: 28px;
+      max-width: 112px;
+      border-radius: 8px;
+      border: 0.5px solid rgba(60, 60, 67, 0.16);
+      background: rgba(118, 118, 128, 0.08);
+      color: var(--ios-label);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 0 6px;
+      outline: none;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-family: inherit;
+    }
+
+    .ios-search-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 70px;
+      display: flex;
+      align-items: center;
+    }
+    .ios-search-wrap svg {
+      position: absolute;
+      left: 8px;
+      color: var(--ios-secondary);
+      pointer-events: none;
+    }
+    .ios-search-input {
+      width: 100%;
+      height: 28px;
+      border-radius: 8px;
+      border: 0.5px solid rgba(60, 60, 67, 0.14);
+      background: rgba(118, 118, 128, 0.08);
+      padding: 0 22px 0 24px;
+      font-size: 11.5px;
+      color: var(--ios-label);
+      outline: none;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .ios-search-input:focus {
+      background: #FFFFFF;
+      border-color: var(--ios-blue);
+    }
+    .ios-search-clear {
+      position: absolute;
+      right: 5px;
+      width: 16px;
+      height: 16px;
+      border-radius: 8px;
+      border: none;
+      background: rgba(60, 60, 67, 0.2);
+      color: #FFFFFF;
+      font-size: 11px;
+      line-height: 1;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .ios-search-clear.show {
+      display: inline-flex;
+    }
+
+    .ios-pill-btn {
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 99px;
+      border: 0.5px solid rgba(60, 60, 67, 0.15);
+      background: #FFFFFF;
+      color: var(--ios-label);
+      font-size: 11.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: all 0.14s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .ios-pill-btn:hover {
+      background: rgba(118, 118, 128, 0.1);
+    }
+    .ios-pill-btn.primary {
+      background: var(--ios-blue);
+      border-color: var(--ios-blue);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .ios-pill-btn.primary:hover {
+      background: #0066D6;
+    }
+
+    .ios-minimize-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 122, 255, 0.28);
+      background: linear-gradient(180deg, #007AFF 0%, #0062CC 100%);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* ========== 顶部进度与离线同步码副栏 ========== */
+    .ios-sync-subbar {
+      flex-shrink: 0;
+      padding: 6px 14px;
+      background: rgba(255, 255, 255, 0.65);
+      border-bottom: 0.5px solid var(--ios-separator);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ios-secondary);
+      gap: 8px;
+    }
+    .ios-sync-code-btn {
+      border: none;
+      background: transparent;
+      color: var(--ios-blue);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 5px;
+    }
+    .ios-sync-code-btn:hover {
+      background: rgba(0, 122, 255, 0.08);
+    }
+
+    /* ========== 中间可滚动列表区 ========== */
+    .ios-content {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 12px 14px 56px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ios-group-card {
+      background: var(--ios-card);
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .ios-group-header {
+      position: sticky;
+      top: -12px;
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: saturate(180%) blur(16px);
+      -webkit-backdrop-filter: saturate(180%) blur(16px);
+      border-bottom: 0.5px solid rgba(60, 60, 67, 0.08);
+      border-radius: 12px 12px 0 0;
+      gap: 8px;
+    }
+    .ios-group-card.collapsed .ios-group-header {
+      border-radius: 12px;
+      border-bottom-color: transparent;
+    }
+    .ios-group-card.collapsed .ios-group-body {
+      display: none;
+    }
+    .ios-group-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ios-label);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ios-group-badge {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ios-blue);
+      background: rgba(0, 122, 255, 0.1);
+      padding: 1px 6px;
+      border-radius: 99px;
+      flex-shrink: 0;
+    }
+
+    .ios-row {
+      display: flex;
+      align-items: flex-start;
+      padding: 9px 10px 9px 6px;
+      border-bottom: 0.5px solid var(--ios-separator);
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .ios-row:last-child {
+      border-bottom: none;
+    }
+    .ios-row:hover {
+      background: rgba(0, 122, 255, 0.03);
+    }
+
+    .ios-check-hit {
+      width: 32px;
+      height: 30px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .ios-check-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid #C7C7CC;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #FFFFFF;
+      transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-check-circle svg {
+      opacity: 0;
+      transform: scale(0.5);
+      transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .ios-check-circle.dev-done {
+      background: var(--ios-purple);
+      border-color: var(--ios-purple);
+    }
+    .ios-check-circle.dev-done svg,
+    .ios-check-circle.completed svg {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .ios-check-circle.completed {
+      background: var(--ios-green);
+      border-color: var(--ios-green);
+    }
+
+    .ios-row-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-top: 2px;
+    }
+    .ios-desc-text {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ios-label);
+      white-space: pre-line;
+      word-break: break-word;
+      user-select: text;
+    }
+    .ios-desc-text.done {
+      color: var(--ios-secondary);
+      text-decoration: line-through;
+    }
+    .ios-sub-info {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--ios-secondary);
+    }
+    .ios-time-suffix {
+      color: #AEAEB2;
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ios-row-tail {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+    .ios-row-tail-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--ios-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .ios-row-tail-btn:hover {
+      background: rgba(0, 122, 255, 0.1);
+      color: var(--ios-blue);
+    }
+
+    .ios-empty-state {
+      margin: auto 0;
+      padding: 36px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 8px;
+      color: var(--ios-secondary);
+    }
+    .ios-empty-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      background: rgba(0, 122, 255, 0.08);
+      color: var(--ios-blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ios-empty-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ios-label);
+    }
+    .ios-empty-desc {
+      font-size: 12px;
+      color: var(--ios-secondary);
+      max-width: 260px;
+      line-height: 1.45;
+    }
+
+    /* ========== 轻提示吐司 ========== */
+    .ios-toast {
+      position: fixed;
+      top: 50px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      background: rgba(28, 28, 30, 0.9);
+      color: #FFFFFF;
+      padding: 7px 14px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 500;
+      z-index: 99999;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+      white-space: nowrap;
+    }
+    .ios-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ========== 右下角液态玻璃胶囊导航栏（仅「跟进 / 日志」，无「待标」） ========== */
+    body.mini-mode .ios-right-liquid-rail {
+      display: none !important;
+    }
+    .ios-right-liquid-rail {
+      position: fixed;
+      right: 0;
+      bottom: 12px;
+      z-index: 900;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+    .ios-liquid-bottom-stack {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding-left: 6px;
+      transform: translateX(-8px);
+      transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .ios-liquid-bottom-stack.is-collapsed {
+      transform: translateX(calc(100% - 11px));
+    }
+    .ios-liquid-capsule {
+      position: relative;
+      width: 50px;
+      padding: 4px;
+      border-radius: 25px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: rgba(235, 237, 242, 0.68);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      border: 0.5px solid rgba(60, 60, 67, 0.14);
+      box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.85), 0 8px 24px -4px rgba(0, 0, 0, 0.12);
+    }
+    .ios-liquid-btn {
+      border: none;
+      background: transparent;
+      width: 42px;
+      height: 42px;
+      border-radius: 21px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      color: #1C1C1E;
+      transition: all 0.2s ease;
+    }
+    .ios-liquid-btn-label {
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1.05;
+    }
+    .ios-liquid-btn.active {
+      background: rgba(118, 118, 128, 0.16);
+      color: var(--ios-blue);
+    }
+    .ios-liquid-collapse-orb {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0.5px solid rgba(60, 60, 67, 0.14);
+      background: rgba(235, 237, 242, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      color: #3A3A3C;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* ========== 迷你模式 ========== */
+    .mini-container {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.92);
+      padding: 0 6px;
+    }
+    body.mini-mode .ios-navbar,
+    body.mini-mode .ios-sync-subbar,
+    body.mini-mode .ios-content {
+      display: none !important;
+    }
+    body.mini-mode .mini-container {
+      display: flex !important;
+    }
+    .mini-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: var(--ios-blue);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .mini-btn.secondary {
+      background: rgba(118, 118, 128, 0.16);
+      color: var(--ios-label);
+    }
+
+    /* ========== 四边拖拽缩放手柄 ========== */
+    .resize-handle {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .resize-handle-l { top: 0; bottom: 16px; left: 0; width: 6px; cursor: ew-resize; }
+    .resize-handle-r { top: 0; bottom: 16px; right: 0; width: 6px; cursor: ew-resize; }
+    .resize-handle-b { left: 16px; right: 16px; bottom: 0; height: 6px; cursor: ns-resize; }
+    .resize-handle-bl { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+    .resize-handle-br { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+  </style>
+</head>
+<body>
+
+  <header class="ios-navbar">
+    <div class="ios-nav-left">
+      <select class="ios-page-select" id="pageFilterSelect" onchange="onPageFilterChange()" title="按页面或模块筛选跟进项">
+        <option value="ALL">全部页面</option>
+      </select>
+      <div class="ios-search-wrap">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        <input type="text" class="ios-search-input" id="searchInput" placeholder="搜索模块、图层或描述" oninput="onSearchInput()">
+        <button type="button" class="ios-search-clear" id="searchClearBtn" onclick="clearSearchInput()">×</button>
+      </div>
+    </div>
+
+    <div class="ios-nav-right">
+      <button type="button" class="ios-pill-btn" onclick="refreshDevList()" title="从设计稿读取最新跟进列表">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        <span>刷新</span>
+      </button>
+      <button type="button" class="ios-pill-btn primary" id="uploadSyncBtn" onclick="uploadDevProgress()" title="将你打对号的进度上传给设计师验收">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+        <span id="uploadSyncBtnLabel">上传进度</span>
+      </button>
+      <button type="button" class="ios-minimize-icon-btn" onclick="enterMiniMode()" title="最小化窗口">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="ios-sync-subbar">
+    <span id="devSummaryText">待改 0 · 已改待验收 0 · 已完 0</span>
+    <button type="button" class="ios-sync-code-btn" onclick="copyOfflineSyncCode()" title="内网或断网时，复制同步码发给设计师粘贴">复制同步码</button>
+  </div>
+
+  <div class="ios-toast" id="iosToast">操作成功</div>
+
+  <main class="ios-content" id="mainContent"></main>
+
+  <div class="mini-container">
+    <button type="button" class="mini-btn" onclick="uploadDevProgress()" title="上传已改进度">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+    </button>
+    <button type="button" class="mini-btn secondary" onclick="exitMiniMode()" title="展开窗口">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+    </button>
+  </div>
+
+  <aside class="ios-right-liquid-rail">
+    <div class="ios-liquid-bottom-stack" id="liquidBottomStack" onmouseenter="onLiquidMouseEnter()">
+      <!-- 跟进子档位（待改 / 已改） -->
+      <div class="ios-liquid-capsule" id="followUpSubCapsule">
+        <button type="button" class="ios-liquid-btn active" id="subTabTodo" onclick="switchSubTab('todo')" title="查看还没改完的事项">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
+          <span class="ios-liquid-btn-label">待改</span>
+        </button>
+        <button type="button" class="ios-liquid-btn" id="subTabDone" onclick="switchSubTab('done')" title="查看你已打对号或设计师已验收的事项">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          <span class="ios-liquid-btn-label">已改</span>
+        </button>
+      </div>
+
+      <!-- 主导航（仅「跟进 / 日志」，无打标入口） -->
+      <div class="ios-liquid-capsule">
+        <button type="button" class="ios-liquid-btn active" id="navFollowUp" onclick="switchMainTab('followUp')" title="开发跟进列表">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span class="ios-liquid-btn-label">跟进</span>
+        </button>
+        <button type="button" class="ios-liquid-btn" id="navLogs" onclick="switchMainTab('logs')" title="修改日志记录">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          <span class="ios-liquid-btn-label">日志</span>
+        </button>
+      </div>
+
+      <button type="button" class="ios-liquid-collapse-orb" onclick="collapseLiquid()" title="收起侧栏">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="resize-handle resize-handle-l" id="handleL"></div>
+  <div class="resize-handle resize-handle-r" id="handleR"></div>
+  <div class="resize-handle resize-handle-b" id="handleB"></div>
+  <div class="resize-handle resize-handle-bl" id="handleBL"></div>
+  <div class="resize-handle resize-handle-br" id="handleBR"></div>
+
+  <script>
+    let currentTab = 'followUp'; // 'followUp' | 'logs'
+    let currentSubTab = 'todo';   // 'todo' (待改) | 'done' (已改/已完)
+    let selectedPageFilter = 'ALL';
+    let searchQuery = '';
+    let syncChannelId = '';
+    let isUploading = false;
+    let collapsedGroups = new Map();
+    let toastTimer = null;
+
+    let appState = {
+      followUpItems: [],
+      logItems: []
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('iosToast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('show');
+      }, 2200);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function buildSyncPayload() {
+      const devDoneIds = [];
+      const activeIds = [];
+      (appState.followUpItems || []).forEach(item => {
+        if (!item || item.completed) return;
+        if (item.devCompleted) {
+          devDoneIds.push(item.id);
+        } else {
+          activeIds.push(item.id);
+        }
+      });
+      return {
+        v: 2,
+        channelId: syncChannelId || 'qxj_dabiao_v2_default',
+        sentAt: Date.now(),
+        devDoneIds,
+        activeIds
+      };
+    }
+
+    function encodeSyncCode(payload) {
+      const jsonStr = JSON.stringify(payload);
+      const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
+      return `QXJ2:${b64}`;
+    }
+
+    function copyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch (_e) {}
+      document.body.removeChild(ta);
+    }
+
+    function copyOfflineSyncCode() {
+      const payload = buildSyncPayload();
+      const code = encodeSyncCode(payload);
+      copyText(code);
+      showToast(`已复制同步码（含 ${payload.devDoneIds.length} 项已改），可发给设计师粘贴`);
+    }
+
+    async function uploadDevProgress() {
+      if (isUploading) return;
+      const payload = buildSyncPayload();
+      const ch = payload.channelId;
+      isUploading = true;
+      const labelEl = document.getElementById('uploadSyncBtnLabel');
+      if (labelEl) labelEl.textContent = '上传中...';
+
+      try {
+        const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(ch)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (!resp.ok) throw new Error('HTTP_' + resp.status);
+        isUploading = false;
+        if (labelEl) labelEl.textContent = '上传进度';
+        showToast(`已上传进度（${payload.devDoneIds.length} 项已改），设计师点「同步前端进度」即可验收`);
+      } catch (_err) {
+        isUploading = false;
+        if (labelEl) labelEl.textContent = '上传进度';
+        const code = encodeSyncCode(payload);
+        copyText(code);
+        showToast('网络受限，已自动复制同步码到剪贴板，可直接发给设计师粘贴');
+      }
+    }
+
+    function refreshDevList() {
+      parent.postMessage({ pluginMessage: { type: 'REFRESH_DEV_LIST' } }, '*');
+    }
+
+    function enterMiniMode() {
+      document.body.classList.add('mini-mode');
+      parent.postMessage({ pluginMessage: { type: 'SET_MINI_MODE', mini: true } }, '*');
+    }
+
+    function exitMiniMode() {
+      document.body.classList.remove('mini-mode');
+      parent.postMessage({ pluginMessage: { type: 'SET_MINI_MODE', mini: false } }, '*');
+    }
+
+    function collapseLiquid() {
+      const s = document.getElementById('liquidBottomStack');
+      if (s) s.classList.add('is-collapsed');
+    }
+
+    function onLiquidMouseEnter() {
+      const s = document.getElementById('liquidBottomStack');
+      if (s) s.classList.remove('is-collapsed');
+    }
+
+    function switchMainTab(tab) {
+      currentTab = tab;
+      document.getElementById('navFollowUp').classList.toggle('active', tab === 'followUp');
+      document.getElementById('navLogs').classList.toggle('active', tab === 'logs');
+      document.getElementById('followUpSubCapsule').style.display = (tab === 'followUp') ? 'flex' : 'none';
+      renderContent();
+    }
+
+    function switchSubTab(sub) {
+      currentSubTab = sub;
+      document.getElementById('subTabTodo').classList.toggle('active', sub === 'todo');
+      document.getElementById('subTabDone').classList.toggle('active', sub === 'done');
+      renderContent();
+    }
+
+    function onPageFilterChange() {
+      const sel = document.getElementById('pageFilterSelect');
+      selectedPageFilter = sel ? sel.value : 'ALL';
+      renderContent();
+    }
+
+    function onSearchInput() {
+      const inp = document.getElementById('searchInput');
+      searchQuery = inp ? inp.value.trim().toLowerCase() : '';
+      const clearBtn = document.getElementById('searchClearBtn');
+      if (clearBtn) clearBtn.classList.toggle('show', searchQuery.length > 0);
+      renderContent();
+    }
+
+    function clearSearchInput() {
+      const inp = document.getElementById('searchInput');
+      if (inp) inp.value = '';
+      searchQuery = '';
+      const clearBtn = document.getElementById('searchClearBtn');
+      if (clearBtn) clearBtn.classList.remove('show');
+      renderContent();
+    }
+
+    function populatePageFilterOptions() {
+      const sel = document.getElementById('pageFilterSelect');
+      if (!sel) return;
+      const pages = new Set();
+      (appState.followUpItems || []).forEach(i => {
+        if (i.pageName) pages.add(i.pageName);
+        else if (i.screenName) pages.add(i.screenName);
+      });
+      const prev = selectedPageFilter;
+      sel.innerHTML = '<option value="ALL">全部页面</option>';
+      Array.from(pages).forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = p;
+        sel.appendChild(opt);
+      });
+      if (pages.has(prev)) {
+        sel.value = prev;
+      } else {
+        selectedPageFilter = 'ALL';
+        sel.value = 'ALL';
+      }
+    }
+
+    function matchesFilterAndSearch(item) {
+      if (selectedPageFilter !== 'ALL') {
+        const pName = item.pageName || item.screenName || '';
+        if (pName !== selectedPageFilter) return false;
+      }
+      if (searchQuery) {
+        const hay = `${item.description || ''} ${item.moduleName || ''} ${item.targetNodeName || ''} ${item.screenName || ''} ${item.pageName || ''}`.toLowerCase();
+        if (!hay.includes(searchQuery)) return false;
+      }
+      return true;
+    }
+
+    function updateSummaryBar() {
+      const items = appState.followUpItems || [];
+      const todoCount = items.filter(i => !i.completed && !i.devCompleted).length;
+      const devDoneCount = items.filter(i => !i.completed && i.devCompleted).length;
+      const finalDoneCount = items.filter(i => i.completed).length;
+      const sumEl = document.getElementById('devSummaryText');
+      if (sumEl) {
+        sumEl.innerHTML = `待改 <b>${todoCount}</b> · 已改待验收 <b style="color:var(--ios-purple);">${devDoneCount}</b> · 已验收 <b style="color:var(--ios-green);">${finalDoneCount}</b>`;
+      }
+    }
+
+    function renderContent() {
+      updateSummaryBar();
+      const container = document.getElementById('mainContent');
+      if (!container) return;
+      container.innerHTML = '';
+
+      if (currentTab === 'logs') {
+        renderLogs(container);
+        return;
+      }
+
+      const rawItems = (appState.followUpItems || []).filter(item => {
+        if (!matchesFilterAndSearch(item)) return false;
+        if (currentSubTab === 'todo') {
+          return !item.completed && !item.devCompleted;
+        }
+        return Boolean(item.completed || item.devCompleted);
+      });
+
+      if (rawItems.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ios-empty-state';
+        empty.innerHTML = `
+          <div class="ios-empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          </div>
+          <div class="ios-empty-title">${currentSubTab === 'todo' ? '当前没有待改事项' : '暂无已改记录'}</div>
+          <div class="ios-empty-desc">${currentSubTab === 'todo' ? '改完代码后点击左侧圆圈打勾，再点右上角「上传进度」即可同步给设计师验收。' : '你打勾的事项会显示在这里，点「上传进度」即可同步给设计师。'}</div>
+        `;
+        container.appendChild(empty);
+        return;
+      }
+
+      // 按画板/模块分组展示，支持上滑吸顶
+      const groups = new Map();
+      rawItems.forEach(item => {
+        const gKey = `${item.screenId || ''}:::${item.moduleName || item.screenName || '模块'}`;
+        if (!groups.has(gKey)) {
+          groups.set(gKey, {
+            key: gKey,
+            title: `${item.screenName || '画板'} · ${item.moduleName || item.targetNodeName || '模块'}`,
+            items: []
+          });
+        }
+        groups.get(gKey).items.push(item);
+      });
+
+      groups.forEach(g => {
+        const isCollapsed = collapsedGroups.get(g.key) === true;
+        const card = document.createElement('div');
+        card.className = 'ios-group-card' + (isCollapsed ? ' collapsed' : '');
+
+        const header = document.createElement('div');
+        header.className = 'ios-group-header';
+        header.innerHTML = `
+          <span class="ios-group-title">${escapeHtml(g.title)}</span>
+          <span class="ios-group-badge">${g.items.length} 处</span>
+        `;
+        header.onclick = () => {
+          const next = !card.classList.contains('collapsed');
+          collapsedGroups.set(g.key, next);
+          card.classList.toggle('collapsed', next);
+        };
+
+        const body = document.createElement('div');
+        body.className = 'ios-group-body';
+
+        g.items.forEach(item => {
+          const row = document.createElement('div');
+          row.className = 'ios-row';
+
+          const checkHit = document.createElement('div');
+          checkHit.className = 'ios-check-hit';
+          const isDone = Boolean(item.completed || item.devCompleted);
+          checkHit.title = item.completed
+            ? '设计师已验收通过'
+            : item.devCompleted
+            ? '点击撤回「待改」状态'
+            : '标记为「已改完」（记得点右上角上传进度）';
+
+          const circle = document.createElement('div');
+          circle.className = 'ios-check-circle' + (item.completed ? ' completed' : item.devCompleted ? ' dev-done' : '');
+          circle.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+          checkHit.appendChild(circle);
+
+          checkHit.onclick = (e) => {
+            e.stopPropagation();
+            if (item.completed) {
+              showToast('该项已由设计师验收归档');
+              return;
+            }
+            const nextDevDone = !item.devCompleted;
+            item.devCompleted = nextDevDone;
+            renderContent();
+            showToast(nextDevDone ? '已标为改完，点右上角「上传进度」同步给设计师' : '已恢复为待改');
+            parent.postMessage({
+              pluginMessage: {
+                type: 'TOGGLE_DEV_ITEM_DONE',
+                itemId: item.id,
+                devCompleted: nextDevDone
+              }
+            }, '*');
+          };
+
+          const main = document.createElement('div');
+          main.className = 'ios-row-main';
+          const desc = document.createElement('div');
+          desc.className = 'ios-desc-text' + (isDone ? ' done' : '');
+          desc.textContent = item.description;
+
+          const sub = document.createElement('div');
+          sub.className = 'ios-sub-info';
+          const badgeHtml = item.completed
+            ? '<span style="color:var(--ios-green);font-weight:600;">设计师已验收</span>'
+            : item.devCompleted
+            ? '<span style="color:var(--ios-purple);font-weight:600;">已改 · 待设计师验收</span>'
+            : '<span style="color:var(--ios-orange);font-weight:500;">待改</span>';
+          sub.innerHTML = `<span>${escapeHtml(item.targetNodeName)}</span><span>${badgeHtml}</span><span class="ios-time-suffix">${escapeHtml(item.timestamp || '')}</span>`;
+
+          main.appendChild(desc);
+          main.appendChild(sub);
+
+          const tail = document.createElement('div');
+          tail.className = 'ios-row-tail';
+          const locBtn = document.createElement('button');
+          locBtn.type = 'button';
+          locBtn.className = 'ios-row-tail-btn';
+          locBtn.title = '在画布中定位并缩放到该图层';
+          locBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
+          locBtn.onclick = (e) => {
+            e.stopPropagation();
+            parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+          };
+          tail.appendChild(locBtn);
+
+          // 点击整行直接定位到画布对应图层，方便前端在 Dev Mode 查看右侧间距/色值参数
+          row.onclick = () => {
+            parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+          };
+
+          row.appendChild(checkHit);
+          row.appendChild(main);
+          row.appendChild(tail);
+          body.appendChild(row);
+        });
+
+        card.appendChild(header);
+        card.appendChild(body);
+        container.appendChild(card);
+      });
+    }
+
+    function renderLogs(container) {
+      const logs = (appState.logItems || []).filter(matchesFilterAndSearch);
+      if (logs.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'ios-empty-state';
+        empty.innerHTML = `
+          <div class="ios-empty-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          </div>
+          <div class="ios-empty-title">暂无修改日志</div>
+          <div class="ios-empty-desc">设计师打标的所有历史改动记录都会显示在这里。</div>
+        `;
+        container.appendChild(empty);
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'ios-group-card';
+      logs.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'ios-row';
+        row.style.paddingLeft = '12px';
+
+        const main = document.createElement('div');
+        main.className = 'ios-row-main';
+        const desc = document.createElement('div');
+        desc.className = 'ios-desc-text';
+        desc.textContent = item.description;
+
+        const statusHtml = item.completed
+          ? '<span style="color:var(--ios-green);font-weight:600;">已验收</span>'
+          : item.devCompleted
+          ? '<span style="color:var(--ios-purple);font-weight:600;">已改待验收</span>'
+          : '<span style="color:var(--ios-orange);font-weight:500;">待改</span>';
+
+        const sub = document.createElement('div');
+        sub.className = 'ios-sub-info';
+        sub.innerHTML = `<span>${escapeHtml(item.screenName || '')} · ${escapeHtml(item.moduleName || item.targetNodeName || '')}</span><span>${statusHtml}</span><span class="ios-time-suffix">${escapeHtml(item.timestamp || '')}</span>`;
+
+        main.appendChild(desc);
+        main.appendChild(sub);
+
+        const tail = document.createElement('div');
+        tail.className = 'ios-row-tail';
+        const locBtn = document.createElement('button');
+        locBtn.type = 'button';
+        locBtn.className = 'ios-row-tail-btn';
+        locBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
+        locBtn.onclick = (e) => {
+          e.stopPropagation();
+          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+        };
+        tail.appendChild(locBtn);
+
+        row.onclick = () => {
+          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+        };
+
+        row.appendChild(main);
+        row.appendChild(tail);
+        card.appendChild(row);
+      });
+      container.appendChild(card);
+    }
+
+    function setupResizeHandles() {
+      let isResizing = false;
+      let startX = 0, startY = 0, startW = 440, startH = 560, mode = '';
+      function bind(id, m) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          isResizing = true;
+          mode = m;
+          startX = e.screenX;
+          startY = e.screenY;
+          startW = window.innerWidth;
+          startH = window.innerHeight;
+        });
+      }
+      bind('handleL', 'l');
+      bind('handleR', 'r');
+      bind('handleB', 'b');
+      bind('handleBL', 'bl');
+      bind('handleBR', 'br');
+      window.addEventListener('pointermove', (e) => {
+        if (!isResizing) return;
+        let w = startW, h = startH;
+        const dx = e.screenX - startX;
+        const dy = e.screenY - startY;
+        if (mode === 'r' || mode === 'br') w = Math.max(360, startW + dx);
+        if (mode === 'l' || mode === 'bl') w = Math.max(360, startW - dx);
+        if (mode === 'b' || mode === 'bl' || mode === 'br') h = Math.max(360, startH + dy);
+        parent.postMessage({ pluginMessage: { type: 'RESIZE_WINDOW', width: w, height: h } }, '*');
+      });
+      window.addEventListener('pointerup', () => { isResizing = false; });
+    }
+
+    window.addEventListener('load', () => {
+      parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
+      setupResizeHandles();
+    });
+
+    window.addEventListener('message', (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+      if (msg.type === 'DEV_INIT_READY' || msg.type === 'DEV_STATE_UPDATED') {
+        if (msg.state) appState = msg.state;
+        if (msg.syncChannelId) syncChannelId = msg.syncChannelId;
+        populatePageFilterOptions();
+        renderContent();
+        if (msg.toastMessage) showToast(msg.toastMessage);
+      }
+    });
+  </script>
+</body>
+</html>

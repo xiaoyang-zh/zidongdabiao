@@ -10,12 +10,15 @@ import {
   extractSectionsForPage,
   resolveScreensFromSelection,
   formatTimestampToMinute,
+  formatShortTimestamp,
   formatAnnotationLabel,
   extractCleanDescriptionFromAnnotation,
   mergeAnnotationDescriptions,
   learnFromUserPhrase,
   applyUserLearnedStyleToText,
   DEFAULT_USER_PHRASE_MEMORY,
+  DEFAULT_FILTER_RULES,
+  recommendSmartFilterProposals,
   THREE_DAYS_MS,
   ONE_DAY_MS,
   SEVEN_DAYS_MS,
@@ -462,5 +465,68 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
 
     const styled = applyUserLearnedStyleToText('圆角改为 16px', mem);
     expect(styled).toBe('圆角调成 16px');
+    expect(formatShortTimestamp(Date.now())).toMatch(/^\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}$/);
+  });
+
+  it('12. 本地智能过滤规则推荐与自定义粒度规则执行验证', () => {
+    const p1 = recommendSmartFilterProposals('评论里的文字不要管');
+    expect(p1.length).toBeGreaterThanOrEqual(2);
+    expect(p1[0].kind).toBe('custom_rule');
+    expect(p1[0].rule?.scopeKeyword).toBe('评论');
+    expect(p1[0].rule?.category).toBe('文字内容');
+
+    const p2 = recommendSmartFilterProposals('小于4的间距忽略');
+    expect(p2.length).toBeGreaterThanOrEqual(2);
+    expect(p2[0].rule?.category).toBe('间距与排版');
+    expect(p2[0].rule?.maxPxThreshold).toBe(4);
+
+    // 验证自定义规则精准拦截「评论」模块的文字改动，但保留同模块颜色改动与 <=4px 间距过滤
+    const modBefore = {
+      id: 'mod-comment',
+      name: '评论列表',
+      type: 'FRAME',
+      visible: true,
+      width: 343,
+      height: 120,
+      layoutMode: 'VERTICAL',
+      itemSpacing: 8,
+      fills: [{ type: 'SOLID', visible: true, color: { r: 1, g: 1, b: 1 } }],
+      children: [
+        {
+          id: 'txt-c1',
+          name: '评论按钮',
+          type: 'TEXT',
+          visible: true,
+          width: 60,
+          height: 20,
+          characters: '发评论',
+          fontSize: 14,
+        },
+      ],
+    };
+    const modAfter = {
+      ...modBefore,
+      itemSpacing: 11, // 变化 3px (<= 4px 应跳过)
+      fills: [{ type: 'SOLID', visible: true, color: { r: 0, g: 0.5, b: 1 } }], // 颜色变化应保留
+      children: [
+        {
+          ...modBefore.children[0],
+          characters: '写评价', // 评论内的文字变化应被跳过
+        },
+      ],
+    };
+
+    const base = buildScreenSnapshot(createMockScreen({ children: [modBefore] }));
+    const curr = buildScreenSnapshot(createMockScreen({ children: [modAfter] }));
+    const customFilter = {
+      ...DEFAULT_FILTER_RULES,
+      customRules: [
+        { id: 'r1', label: '跳过评论文字', scopeKeyword: '评论', category: '文字内容' as const },
+        { id: 'r2', label: '跳过<=4px间距', category: '间距与排版' as const, maxPxThreshold: 4 },
+      ],
+    };
+    const { validDiffs } = compareScreenWithBaseline(base, curr, customFilter);
+    expect(validDiffs).toHaveLength(1);
+    expect(validDiffs[0].category).toBe('颜色与透明度');
   });
 });

@@ -41,8 +41,36 @@ export const DEFAULT_USER_PHRASE_MEMORY: UserPhraseMemory = {
   ],
 };
 
+export interface CustomFilterRule {
+  id: string;
+  /** 规则短说明（展示在过滤面板标签中） */
+  label: string;
+  /** 限定范围词（匹配图层名、模块名、画板名；留空表示全局） */
+  scopeKeyword?: string;
+  /** 限定改动分类（留空表示全部分类） */
+  category?: DiffCategory;
+  /** 限定动作类型：新增 / 删除 / 替换 / 修改 */
+  actionKind?: 'add' | 'delete' | 'replace' | 'modify';
+  /** 限定描述包含词 */
+  descKeyword?: string;
+  /** 数值微调忽略上限（单位 px，变化幅度 <= 该值时跳过） */
+  maxPxThreshold?: number;
+}
+
+export interface SmartRuleProposal {
+  badge: string;
+  title: string;
+  desc: string;
+  kind: 'custom_rule' | 'block_keyword' | 'disable_category' | 'enable_switch';
+  rule?: Omit<CustomFilterRule, 'id'>;
+  keyword?: string;
+  categoryToggleKey?: keyof FilterRulesConfig;
+  toggleValue?: boolean;
+}
+
 export interface FilterRulesConfig {
   blockedKeywords: string[];
+  customRules?: CustomFilterRule[];
   enableText: boolean;
   enableFontSize: boolean;
   enableFontWeight: boolean;
@@ -70,6 +98,7 @@ export const DEFAULT_FILTER_RULES: FilterRulesConfig = {
     '背景遮罩',
     '键盘',
   ],
+  customRules: [],
   enableText: true,
   enableFontSize: true,
   enableFontWeight: true,
@@ -200,6 +229,8 @@ export interface PendingTagItem {
   timestamp: string;
   /** 是否属于最近一次分析新检出的改动（true: 新改动，false: 历史待打标） */
   isNewBatch?: boolean;
+  /** 前后数值变化幅度（单位 px，用于自定义阈值过滤） */
+  deltaPx?: number;
   candidates: CandidateTarget[];
   componentLinkKey?: string;
 }
@@ -245,6 +276,8 @@ export interface PageTagState {
   /** 已点击 × 忽略或清空的特征签名集合（确保刷新或重开插件绝不再弹出来） */
   ignoredSignatures?: string[];
   lastSelectedScreenIds?: string[];
+  /** 用户是否在「区域」弹层中主动自定义勾选了特定画板子集（false 时默认自动跟随当前页全部画板） */
+  hasCustomAreaSelection?: boolean;
   lastAnalysisSummary?: {
     timestamp: string;
     totalScreens: number;
@@ -285,8 +318,11 @@ export function formatTimestampToMinute(ms: number): string {
   return `${year}.${month}.${day} ${hours}:${minutes}`;
 }
 
-export function formatShortTimestamp(raw?: string): string {
-  const s = (raw || '').trim();
+export function formatShortTimestamp(raw?: string | number): string {
+  if (typeof raw === 'number' && !isNaN(raw)) {
+    return formatTimestampToMinute(raw);
+  }
+  const s = String(raw ?? '').trim();
   if (!s) return formatTimestampToMinute(Date.now());
   const m = s.match(/^(?:20)?(\d{2})[-./](\d{1,2})[-./](\d{1,2})\s+(\d{1,2}:\d{2})/);
   if (m) {
@@ -1277,7 +1313,8 @@ export function mergeSingleNodeIntoBaseline(
 export async function buildScreenSnapshotAsync(
   screenNode: any,
   onNodeSlice?: (processedNodes: number) => void,
-  checkPauseOrCancel?: () => Promise<boolean>
+  checkPauseOrCancel?: () => Promise<boolean>,
+  customYield?: () => Promise<void>
 ): Promise<ScreenBaselineData> {
   const elements: Record<string, ElementSnapshot> = {};
 
@@ -1346,15 +1383,23 @@ export async function buildScreenSnapshotAsync(
   }
 
   let processedCount = 0;
+  let lastMacroYieldMs = Date.now();
+  const yieldFn =
+    customYield || (() => new Promise<void>((resolve) => setTimeout(resolve, 4)));
+
   while (stack.length > 0) {
     const entry = stack.pop()!;
     const { node, parent, childIndex, depth, componentRootKey, pathInComponent, inheritedChineseName, insideInstance } = entry;
     if (!node || !node.id || node.visible === false) continue;
 
     processedCount++;
-    if (processedCount % 35 === 0) {
+    if (processedCount % 30 === 0) {
       if (onNodeSlice) onNodeSlice(processedCount);
-      await new Promise((resolve) => setTimeout(resolve, 6));
+      const nowMs = Date.now();
+      if (nowMs - lastMacroYieldMs >= 22) {
+        await yieldFn();
+        lastMacroYieldMs = Date.now();
+      }
       if (checkPauseOrCancel) {
         const cancelled = await checkPauseOrCancel();
         if (cancelled) {
@@ -1440,7 +1485,334 @@ export interface RawElementDiff {
   unifiedDescription: string;
   /** 用于模块内部列表简短展示（如：「视角卡片」圆角统一调整为 27px） */
   newValueSummary: string;
+  /** 前后数值变化幅度（单位 px） */
+  deltaPx?: number;
   componentLinkKey?: string;
+}
+
+export function inferActionKindFromDesc(desc?: string): 'add' | 'delete' | 'replace' | 'modify' {
+  const s = String(desc || '').trim();
+  if (/^(?:统一)?新增/.test(s)) return 'add';
+  if (/^(?:统一)?(?:移除|删除)/.test(s)) return 'delete';
+  if (/^(?:统一)?替换/.test(s)) return 'replace';
+  return 'modify';
+}
+
+export function isMatchedByCustomRules(
+  info: {
+    nodeName?: string;
+    rawName?: string;
+    moduleName?: string;
+    screenName?: string;
+    category?: DiffCategory;
+    description?: string;
+    deltaPx?: number;
+  },
+  customRules?: CustomFilterRule[]
+): boolean {
+  if (!Array.isArray(customRules) || customRules.length === 0) return false;
+  const n1 = (info.nodeName || '').toLowerCase();
+  const n2 = (info.rawName || '').toLowerCase();
+  const m1 = (info.moduleName || '').toLowerCase();
+  const s1 = (info.screenName || '').toLowerCase();
+  const desc = (info.description || '').toLowerCase();
+  const act = inferActionKindFromDesc(info.description);
+
+  for (const rule of customRules) {
+    if (!rule) continue;
+    if (rule.scopeKeyword) {
+      const kw = rule.scopeKeyword.trim().toLowerCase();
+      if (kw && !n1.includes(kw) && !n2.includes(kw) && !m1.includes(kw) && !s1.includes(kw)) {
+        continue;
+      }
+    }
+    if (rule.category && info.category && rule.category !== info.category) {
+      continue;
+    }
+    if (rule.actionKind && rule.actionKind !== act) {
+      continue;
+    }
+    if (rule.descKeyword) {
+      const dkw = rule.descKeyword.trim().toLowerCase();
+      if (dkw && !desc.includes(dkw)) {
+        continue;
+      }
+    }
+    if (typeof rule.maxPxThreshold === 'number' && rule.maxPxThreshold >= 0) {
+      if (typeof info.deltaPx === 'number') {
+        if (info.deltaPx > rule.maxPxThreshold) continue;
+      } else {
+        const mNum = desc.match(/(\d+(?:\.\d+)?)\s*px/);
+        if (!mNum || Number(mNum[1]) > rule.maxPxThreshold) {
+          continue;
+        }
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 本地离线自然语言规则解析器：输入大白话（如“评论里的文字不要管”、“小于4的间距忽略”），生成 2~3 个不同力度的推荐过滤方案
+ */
+export function recommendSmartFilterProposals(rawInput: string): SmartRuleProposal[] {
+  const text = String(rawInput || '').trim();
+  if (!text) return [];
+
+  const catDefs: Array<{
+    cat: DiffCategory;
+    shortLabel: string;
+    toggleKey: keyof FilterRulesConfig;
+    re: RegExp;
+  }> = [
+    { cat: '文字内容', shortLabel: '文字文案', toggleKey: 'enableText', re: /文字|文案|标题|昵称|文本|数字|假数据|内容/ },
+    { cat: '字号大小', shortLabel: '字号大小', toggleKey: 'enableFontSize', re: /字号|字体大小|字大/ },
+    { cat: '字体粗细', shortLabel: '字体粗细', toggleKey: 'enableFontWeight', re: /字重|粗细|加粗|常规体|字体/ },
+    { cat: '颜色与透明度', shortLabel: '颜色与透明度', toggleKey: 'enableColor', re: /颜色|底色|背景色|色值|透明度|不透明度|变色|改色|填充/ },
+    { cat: '圆角', shortLabel: '圆角', toggleKey: 'enableCornerRadius', re: /圆角|弧度/ },
+    { cat: '边框与阴影', shortLabel: '边框与阴影', toggleKey: 'enableBorder', re: /边框|描边|阴影|投影|模糊/ },
+    { cat: '间距与排版', shortLabel: '间距与内边距', toggleKey: 'enableSpacing', re: /间距|边距|内边距|外边距|留白|排版|对齐|距离/ },
+    { cat: '组件状态与增删', shortLabel: '组件增删与状态', toggleKey: 'enableComponentState', re: /组件|实例|变体|状态|增删/ },
+  ];
+
+  let matchedCat = catDefs.find((d) => d.re.test(text));
+
+  let actionKind: 'add' | 'delete' | 'replace' | undefined;
+  let actionLabel = '';
+  if (/新增|多出|新加/.test(text) && !/增删/.test(text)) {
+    actionKind = 'add';
+    actionLabel = '新增';
+  } else if (/删除|移除|删掉|去掉/.test(text) && !/增删/.test(text)) {
+    actionKind = 'delete';
+    actionLabel = '删除';
+  } else if (/替换|换成/.test(text)) {
+    actionKind = 'replace';
+    actionLabel = '替换';
+  }
+
+  let thresholdPx: number | undefined;
+  const numMatch =
+    text.match(/(?:小于等于|不超过|小于|低于|<=?|以内|以下)\s*(\d+(?:\.\d+)?)\s*(?:px|像素)?/i) ||
+    text.match(/(\d+(?:\.\d+)?)\s*(?:px|像素)?\s*(?:以内|以下|及以下|的?微调|的?误差|以下)/i);
+  if (numMatch) {
+    thresholdPx = Number(numMatch[1]);
+  } else if (/微调|手抖|小误差|轻微/.test(text)) {
+    thresholdPx = 2;
+  }
+
+  if (thresholdPx !== undefined && !matchedCat) {
+    matchedCat = catDefs.find((d) => d.cat === '间距与排版');
+  }
+
+  // 提取范围/模块/图层名称
+  let scopeKeyword = '';
+  const quoted = text.match(/[「“"『【]([^」”"』】]+)[」”"』】]/);
+  if (quoted && quoted[1]) {
+    scopeKeyword = quoted[1].trim();
+  } else {
+    const locMatch = text.match(/^(.+?)(?:里|里面|中|内|下|区域|模块)的/);
+    if (locMatch && locMatch[1]) {
+      scopeKeyword = locMatch[1]
+        .replace(/^(?:所有|全部|把|将|如果|凡是|任何)\s*/, '')
+        .trim();
+    } else {
+      let cleaned = text
+        .replace(/(?:小于等于|不超过|小于|低于|<=?)\s*\d+(?:\.\d+)?\s*(?:px|像素)?/gi, '')
+        .replace(/\d+(?:\.\d+)?\s*(?:px|像素)?\s*(?:以内|以下|及以下|的?微调|的?误差)?/gi, '')
+        .replace(/不要管|不用管|不要检测|不检测|不要识别|不识别|别识别|别管|别报|不报|忽略掉?|跳过|屏蔽掉?|过滤掉?|不要看|不看|算了/g, '')
+        .replace(/文字|文案|标题|字号|字体大小|字重|粗细|颜色|底色|背景色|透明度|圆角|边框|描边|阴影|间距|内边距|边距|留白|排版|对齐|组件|实例|状态|新增|删除|移除|替换|增删/g, '')
+        .replace(/里面的|里的|中的|内的|所有|全部|改动|变化|修改|调整|微调|手抖|误差|吧|呢|了|的|和|与|或|[，。！？,.!?]/g, '')
+        .trim();
+      if (cleaned.length >= 1 && cleaned.length <= 14) {
+        scopeKeyword = cleaned;
+      }
+    }
+  }
+
+  const proposals: SmartRuleProposal[] = [];
+
+  if (scopeKeyword && matchedCat) {
+    if (thresholdPx !== undefined) {
+      proposals.push({
+        badge: '推荐 · 最精准',
+        title: `跳过「${scopeKeyword}」内 <= ${thresholdPx}px 的${matchedCat.shortLabel}变化`,
+        desc: `仅忽略该范围内不超过 ${thresholdPx}px 的微调，幅度更大的改动照常提醒`,
+        kind: 'custom_rule',
+        rule: {
+          label: `跳过「${scopeKeyword}」<=${thresholdPx}px ${matchedCat.shortLabel}`,
+          scopeKeyword,
+          category: matchedCat.cat,
+          maxPxThreshold: thresholdPx,
+        },
+      });
+    }
+    proposals.push({
+      badge: thresholdPx !== undefined ? '范围适中' : '推荐 · 精准',
+      title: `仅跳过「${scopeKeyword}」内的${matchedCat.shortLabel}改动`,
+      desc: `「${scopeKeyword}」的其他属性改动（如增删或样式）仍会正常提醒`,
+      kind: 'custom_rule',
+      rule: {
+        label: `跳过「${scopeKeyword}」的${matchedCat.shortLabel}`,
+        scopeKeyword,
+        category: matchedCat.cat,
+      },
+    });
+    proposals.push({
+      badge: '整块屏蔽',
+      title: `彻底跳过包含「${scopeKeyword}」的模块与图层`,
+      desc: `加入屏蔽词列表，以后所有含「${scopeKeyword}」的内容都不再检测`,
+      kind: 'block_keyword',
+      keyword: scopeKeyword,
+    });
+    if (proposals.length < 3) {
+      proposals.push({
+        badge: '全局开关',
+        title: `全局关闭「${matchedCat.shortLabel}」检测`,
+        desc: `所有画板都不再检测${matchedCat.shortLabel}`,
+        kind: 'disable_category',
+        categoryToggleKey: matchedCat.toggleKey,
+        toggleValue: false,
+      });
+    }
+    return proposals.slice(0, 3);
+  }
+
+  if (thresholdPx !== undefined && matchedCat) {
+    proposals.push({
+      badge: '推荐 · 精准',
+      title: `跳过所有 <= ${thresholdPx}px 的${matchedCat.shortLabel}变化`,
+      desc: `只忽略 ${thresholdPx}px 以内的轻微变动，超过 ${thresholdPx}px 的调整正常提醒`,
+      kind: 'custom_rule',
+      rule: {
+        label: `跳过 <=${thresholdPx}px 的${matchedCat.shortLabel}`,
+        category: matchedCat.cat,
+        maxPxThreshold: thresholdPx,
+      },
+    });
+    proposals.push({
+      badge: '全局开关',
+      title: `全局关闭「${matchedCat.shortLabel}」检测`,
+      desc: `不管变化多大，所有画板都不再检测${matchedCat.shortLabel}`,
+      kind: 'disable_category',
+      categoryToggleKey: matchedCat.toggleKey,
+      toggleValue: false,
+    });
+    return proposals;
+  }
+
+  if (scopeKeyword && actionKind) {
+    proposals.push({
+      badge: '推荐 · 精准',
+      title: `仅跳过「${scopeKeyword}」内的${actionLabel}项`,
+      desc: `只忽略「${scopeKeyword}」里的${actionLabel}提示，其他修改照常提醒`,
+      kind: 'custom_rule',
+      rule: {
+        label: `跳过「${scopeKeyword}」的${actionLabel}`,
+        scopeKeyword,
+        actionKind,
+      },
+    });
+    proposals.push({
+      badge: '整块屏蔽',
+      title: `彻底跳过包含「${scopeKeyword}」的模块与图层`,
+      desc: `将「${scopeKeyword}」加入屏蔽词，不再检测它的任何改动`,
+      kind: 'block_keyword',
+      keyword: scopeKeyword,
+    });
+    return proposals;
+  }
+
+  if (scopeKeyword) {
+    proposals.push({
+      badge: '推荐 · 整块屏蔽',
+      title: `跳过包含「${scopeKeyword}」的所有模块与图层`,
+      desc: `加入屏蔽词列表，后续对比自动跳过所有含「${scopeKeyword}」的内容`,
+      kind: 'block_keyword',
+      keyword: scopeKeyword,
+    });
+    proposals.push({
+      badge: '仅跳过文案',
+      title: `仅跳过「${scopeKeyword}」内的文字改动`,
+      desc: `忽略里面的假数据或文字变化，但保留颜色、间距和组件增删检测`,
+      kind: 'custom_rule',
+      rule: {
+        label: `跳过「${scopeKeyword}」的文字`,
+        scopeKeyword,
+        category: '文字内容',
+      },
+    });
+    proposals.push({
+      badge: '仅跳过微调',
+      title: `仅跳过「${scopeKeyword}」内的间距与排版调整`,
+      desc: `保留该模块的文字、颜色与增删提醒`,
+      kind: 'custom_rule',
+      rule: {
+        label: `跳过「${scopeKeyword}」的间距`,
+        scopeKeyword,
+        category: '间距与排版',
+      },
+    });
+    return proposals;
+  }
+
+  if (actionKind) {
+    proposals.push({
+      badge: '推荐 · 按动作过滤',
+      title: `跳过所有「${actionLabel}」类改动提醒`,
+      desc: `只忽略${actionLabel}操作，其他文字与样式修改正常检测`,
+      kind: 'custom_rule',
+      rule: {
+        label: `跳过所有${actionLabel}项`,
+        actionKind,
+      },
+    });
+    proposals.push({
+      badge: '全局开关',
+      title: '全局关闭「组件增删与状态」检测',
+      desc: '不再检测任何组件的新增、删除、替换与变体切换',
+      kind: 'disable_category',
+      categoryToggleKey: 'enableComponentState',
+      toggleValue: false,
+    });
+    return proposals;
+  }
+
+  if (matchedCat) {
+    proposals.push({
+      badge: '推荐 · 全局开关',
+      title: `关闭「${matchedCat.shortLabel}」检测`,
+      desc: `后续对比不再检测${matchedCat.shortLabel}变化，随时可重新开启`,
+      kind: 'disable_category',
+      categoryToggleKey: matchedCat.toggleKey,
+      toggleValue: false,
+    });
+    if (matchedCat.cat === '文字内容') {
+      proposals.push({
+        badge: '防误报推荐',
+        title: '仅过滤长段落与测试假数据文字',
+        desc: '保留按钮、标题等短文案检测，只跳过超 12 字段落、金额、时间等假数据',
+        kind: 'enable_switch',
+        categoryToggleKey: 'filterDemoMockText',
+        toggleValue: true,
+      });
+    } else if (matchedCat.cat === '间距与排版' || matchedCat.cat === '圆角' || matchedCat.cat === '字号大小') {
+      proposals.push({
+        badge: '防误报推荐',
+        title: `仅跳过 <= 2px 的${matchedCat.shortLabel}轻微调整`,
+        desc: `保留大于 2px 的明显调整，只忽略细微误差`,
+        kind: 'custom_rule',
+        rule: {
+          label: `跳过 <=2px 的${matchedCat.shortLabel}`,
+          category: matchedCat.cat,
+          maxPxThreshold: 2,
+        },
+      });
+    }
+    return proposals;
+  }
+
+  return [];
 }
 
 /**
@@ -1607,8 +1979,25 @@ export function diffElementSnapshotsToItems(
       changedPosition?: boolean;
       changedStructure?: boolean;
     },
-    pinnedProperties: string[] = []
+    pinnedProperties: string[] = [],
+    deltaPx?: number
   ) => {
+    if (
+      isMatchedByCustomRules(
+        {
+          nodeName: objName,
+          rawName: curr.rawName,
+          moduleName,
+          screenName,
+          category,
+          description,
+          deltaPx,
+        },
+        filterRules.customRules
+      )
+    ) {
+      return;
+    }
     diffs.push({
       nodeId: curr.id,
       nodeName: objName,
@@ -1628,6 +2017,7 @@ export function diffElementSnapshotsToItems(
       description,
       unifiedDescription,
       newValueSummary,
+      deltaPx,
       componentLinkKey: curr.componentLinkKey,
     });
   };
@@ -1667,13 +2057,15 @@ export function diffElementSnapshotsToItems(
     prev.fontSize !== curr.fontSize
   ) {
     const newPx = `${curr.fontSize}px`;
+    const fontDelta = Math.abs(curr.fontSize - prev.fontSize);
     pushDiff(
       '字号大小',
       `字号改为 ${newPx}`,
       `字号统一改为 ${newPx}`,
       `字号改为 ${newPx}`,
       { changedStyle: true },
-      ['fontSize']
+      ['fontSize'],
+      fontDelta
     );
   }
 
@@ -1764,13 +2156,17 @@ export function diffElementSnapshotsToItems(
       (currCr === '分角圆角' && prevCr.includes('/'));
 
     if (prevCr !== currCr && !isLegacyMixedRadiusEquiv) {
+      const pNum = parseFloat(prevCr);
+      const cNum = parseFloat(currCr);
+      const crDelta = !isNaN(pNum) && !isNaN(cNum) ? Math.abs(cNum - pNum) : undefined;
       pushDiff(
         '圆角',
         `圆角改为 ${currCr}`,
         `圆角统一改为 ${currCr}`,
         `圆角改为 ${currCr}`,
         { changedStyle: true },
-        ['cornerRadius']
+        ['cornerRadius'],
+        crDelta
       );
     }
   }
@@ -1852,7 +2248,8 @@ export function diffElementSnapshotsToItems(
           `间距统一改为 ${newSp}`,
           `间距改为 ${newSp}`,
           { changedStructure: true },
-          ['itemSpacing']
+          ['itemSpacing'],
+          diffSp
         );
       }
     }
@@ -1887,7 +2284,8 @@ export function diffElementSnapshotsToItems(
           `内边距统一改为 ${padDesc}`,
           `内边距改为 ${padDesc}`,
           { changedStructure: true },
-          ['padding']
+          ['padding'],
+          maxPadDiff
         );
       }
     }
@@ -1901,13 +2299,15 @@ export function diffElementSnapshotsToItems(
     (Math.abs(prev.width - curr.width) > 1 || Math.abs(prev.height - curr.height) > 1)
   ) {
     const sizeStr = `${curr.width}×${curr.height}px`;
+    const sizeDelta = Math.max(Math.abs(prev.width - curr.width), Math.abs(prev.height - curr.height));
     pushDiff(
       '间距与排版',
       `尺寸改为 ${sizeStr}`,
       `尺寸统一改为 ${sizeStr}`,
       `尺寸改为 ${sizeStr}`,
       { changedStructure: true },
-      ['width', 'height']
+      ['width', 'height'],
+      sizeDelta
     );
   }
 
@@ -2182,13 +2582,31 @@ export function compareScreenWithBaseline(
     }
   }
 
-  if (allRawDiffs.length <= 1) {
-    return { validDiffs: allRawDiffs };
+  const filteredRawDiffs =
+    filterRules.customRules && filterRules.customRules.length > 0
+      ? allRawDiffs.filter(
+          (d) =>
+            !isMatchedByCustomRules(
+              {
+                nodeName: d.nodeName,
+                moduleName: d.moduleName,
+                screenName: d.screenName,
+                category: d.category,
+                description: d.description,
+                deltaPx: d.deltaPx,
+              },
+              filterRules.customRules
+            )
+        )
+      : allRawDiffs;
+
+  if (filteredRawDiffs.length <= 1) {
+    return { validDiffs: filteredRawDiffs };
   }
 
   // 4. 因果过滤（防自动布局内被动位移）
   const parentsWithSourceChanges = new Set<string>();
-  for (const diff of allRawDiffs) {
+  for (const diff of filteredRawDiffs) {
     if (diff.changedText || diff.changedStyle || diff.changedStructure) {
       if (diff.parentId) {
         parentsWithSourceChanges.add(diff.parentId);
@@ -2197,7 +2615,7 @@ export function compareScreenWithBaseline(
   }
 
   const validDiffs: RawElementDiff[] = [];
-  for (const diff of allRawDiffs) {
+  for (const diff of filteredRawDiffs) {
     if (
       diff.parentIsAutoLayout &&
       diff.changedPosition &&
@@ -2246,8 +2664,23 @@ export function mergeDiffsIntoPendingItems(
   >();
 
   for (const diff of allDiffs) {
-    // 若该元素或模块命中屏蔽词，直接跳过
+    // 若该元素或模块命中屏蔽词或自定义规则，直接跳过
     if (isBlockedByKeyword(diff.nodeName, diff.moduleName, undefined, filterRules.blockedKeywords)) {
+      continue;
+    }
+    if (
+      isMatchedByCustomRules(
+        {
+          nodeName: diff.nodeName,
+          moduleName: diff.moduleName,
+          screenName: diff.screenName,
+          category: diff.category,
+          description: diff.description,
+          deltaPx: diff.deltaPx,
+        },
+        filterRules.customRules
+      )
+    ) {
       continue;
     }
     // 若该条改动已被用户点过 × 或清空，直接永久跳过（直到它的数值又变成新的值）
@@ -2350,6 +2783,7 @@ export function mergeDiffsIntoPendingItems(
       detectedAt,
       timestamp,
       isNewBatch,
+      deltaPx: first.deltaPx,
       candidates,
       componentLinkKey: first.componentLinkKey,
     };
@@ -2591,7 +3025,7 @@ export function runAutoCleanupOnState(
 export function mergeAnnotationDescriptions(
   existingCleanDesc: string,
   newCleanDesc: string,
-  targetName: string
+  targetName: string = ''
 ): string {
   const oldTrim = (existingCleanDesc || '').trim();
   const newTrim = (newCleanDesc || '').trim();

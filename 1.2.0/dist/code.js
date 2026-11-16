@@ -20,7 +20,7 @@
   };
   var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 
-  // src/core.ts
+  // 1.2.0/src/core.ts
   var BASELINE_PLUGIN_DATA_KEY = "ios27_screen_baseline_v120";
   var LEGACY_BASELINE_KEYS = [
     "ios27_screen_baseline_v120",
@@ -55,6 +55,7 @@
       "\u80CC\u666F\u906E\u7F69",
       "\u952E\u76D8"
     ],
+    customRules: [],
     enableText: true,
     enableFontSize: true,
     enableFontWeight: true,
@@ -81,7 +82,10 @@
     return `${year}.${month}.${day} ${hours}:${minutes}`;
   }
   function formatShortTimestamp(raw) {
-    const s = (raw || "").trim();
+    if (typeof raw === "number" && !isNaN(raw)) {
+      return formatTimestampToMinute(raw);
+    }
+    const s = String(raw != null ? raw : "").trim();
     if (!s) return formatTimestampToMinute(Date.now());
     const m = s.match(/^(?:20)?(\d{2})[-./](\d{1,2})[-./](\d{1,2})\s+(\d{1,2}:\d{2})/);
     if (m) {
@@ -694,7 +698,7 @@
       }
     }
   }
-  async function buildScreenSnapshotAsync(screenNode, onNodeSlice, checkPauseOrCancel2) {
+  async function buildScreenSnapshotAsync(screenNode, onNodeSlice, checkPauseOrCancel2, customYield) {
     const elements = {};
     const rootIsAutoLayout = Boolean(
       screenNode.layoutMode && screenNode.layoutMode !== "NONE"
@@ -745,14 +749,20 @@
       }
     }
     let processedCount = 0;
+    let lastMacroYieldMs = Date.now();
+    const yieldFn = customYield || (() => new Promise((resolve) => setTimeout(resolve, 4)));
     while (stack.length > 0) {
       const entry = stack.pop();
       const { node, parent, childIndex, depth, componentRootKey, pathInComponent, inheritedChineseName, insideInstance } = entry;
       if (!node || !node.id || node.visible === false) continue;
       processedCount++;
-      if (processedCount % 35 === 0) {
+      if (processedCount % 30 === 0) {
         if (onNodeSlice) onNodeSlice(processedCount);
-        await new Promise((resolve) => setTimeout(resolve, 6));
+        const nowMs = Date.now();
+        if (nowMs - lastMacroYieldMs >= 22) {
+          await yieldFn();
+          lastMacroYieldMs = Date.now();
+        }
         if (checkPauseOrCancel2) {
           const cancelled = await checkPauseOrCancel2();
           if (cancelled) {
@@ -805,6 +815,55 @@
       updatedAt: Date.now(),
       elements
     };
+  }
+  function inferActionKindFromDesc(desc) {
+    const s = String(desc || "").trim();
+    if (/^(?:统一)?新增/.test(s)) return "add";
+    if (/^(?:统一)?(?:移除|删除)/.test(s)) return "delete";
+    if (/^(?:统一)?替换/.test(s)) return "replace";
+    return "modify";
+  }
+  function isMatchedByCustomRules(info, customRules) {
+    if (!Array.isArray(customRules) || customRules.length === 0) return false;
+    const n1 = (info.nodeName || "").toLowerCase();
+    const n2 = (info.rawName || "").toLowerCase();
+    const m1 = (info.moduleName || "").toLowerCase();
+    const s1 = (info.screenName || "").toLowerCase();
+    const desc = (info.description || "").toLowerCase();
+    const act = inferActionKindFromDesc(info.description);
+    for (const rule of customRules) {
+      if (!rule) continue;
+      if (rule.scopeKeyword) {
+        const kw = rule.scopeKeyword.trim().toLowerCase();
+        if (kw && !n1.includes(kw) && !n2.includes(kw) && !m1.includes(kw) && !s1.includes(kw)) {
+          continue;
+        }
+      }
+      if (rule.category && info.category && rule.category !== info.category) {
+        continue;
+      }
+      if (rule.actionKind && rule.actionKind !== act) {
+        continue;
+      }
+      if (rule.descKeyword) {
+        const dkw = rule.descKeyword.trim().toLowerCase();
+        if (dkw && !desc.includes(dkw)) {
+          continue;
+        }
+      }
+      if (typeof rule.maxPxThreshold === "number" && rule.maxPxThreshold >= 0) {
+        if (typeof info.deltaPx === "number") {
+          if (info.deltaPx > rule.maxPxThreshold) continue;
+        } else {
+          const mNum = desc.match(/(\d+(?:\.\d+)?)\s*px/);
+          if (!mNum || Number(mNum[1]) > rule.maxPxThreshold) {
+            continue;
+          }
+        }
+      }
+      return true;
+    }
+    return false;
   }
   function normalizeLegacyPaintSummary(raw) {
     if (!raw || raw === "none" || raw === "\u65E0") return "\u65E0";
@@ -892,7 +951,21 @@
     }
     const isInsideSubComponent = Boolean(curr.insideInstance || curr.type === "INSTANCE");
     const skipStyleBecauseOfInstance = !isComponentLib && !filterRules.checkInstanceInternalStyle && isInsideSubComponent;
-    const pushDiff = (category, description, unifiedDescription, newValueSummary, flags, pinnedProperties = []) => {
+    const pushDiff = (category, description, unifiedDescription, newValueSummary, flags, pinnedProperties = [], deltaPx) => {
+      if (isMatchedByCustomRules(
+        {
+          nodeName: objName,
+          rawName: curr.rawName,
+          moduleName,
+          screenName,
+          category,
+          description,
+          deltaPx
+        },
+        filterRules.customRules
+      )) {
+        return;
+      }
       diffs.push({
         nodeId: curr.id,
         nodeName: objName,
@@ -912,6 +985,7 @@
         description,
         unifiedDescription,
         newValueSummary,
+        deltaPx,
         componentLinkKey: curr.componentLinkKey
       });
     };
@@ -934,13 +1008,15 @@
     }
     if (filterRules.enableFontSize && curr.type === "TEXT" && prev.fontSize !== void 0 && curr.fontSize !== void 0 && prev.fontSize !== curr.fontSize) {
       const newPx = `${curr.fontSize}px`;
+      const fontDelta = Math.abs(curr.fontSize - prev.fontSize);
       pushDiff(
         "\u5B57\u53F7\u5927\u5C0F",
         `\u5B57\u53F7\u6539\u4E3A ${newPx}`,
         `\u5B57\u53F7\u7EDF\u4E00\u6539\u4E3A ${newPx}`,
         `\u5B57\u53F7\u6539\u4E3A ${newPx}`,
         { changedStyle: true },
-        ["fontSize"]
+        ["fontSize"],
+        fontDelta
       );
     }
     if (filterRules.enableFontWeight && curr.type === "TEXT" && (prev.fontStyle !== curr.fontStyle || prev.fontFamily !== curr.fontFamily) && (curr.fontStyle || curr.fontFamily)) {
@@ -1009,13 +1085,17 @@
       const currCr = formatPx(curr.cornerRadiusSummary || "0px");
       const isLegacyMixedRadiusEquiv = prevCr === "\u5206\u89D2\u5706\u89D2" && currCr.includes("/") || currCr === "\u5206\u89D2\u5706\u89D2" && prevCr.includes("/");
       if (prevCr !== currCr && !isLegacyMixedRadiusEquiv) {
+        const pNum = parseFloat(prevCr);
+        const cNum = parseFloat(currCr);
+        const crDelta = !isNaN(pNum) && !isNaN(cNum) ? Math.abs(cNum - pNum) : void 0;
         pushDiff(
           "\u5706\u89D2",
           `\u5706\u89D2\u6539\u4E3A ${currCr}`,
           `\u5706\u89D2\u7EDF\u4E00\u6539\u4E3A ${currCr}`,
           `\u5706\u89D2\u6539\u4E3A ${currCr}`,
           { changedStyle: true },
-          ["cornerRadius"]
+          ["cornerRadius"],
+          crDelta
         );
       }
     }
@@ -1079,7 +1159,8 @@
             `\u95F4\u8DDD\u7EDF\u4E00\u6539\u4E3A ${newSp}`,
             `\u95F4\u8DDD\u6539\u4E3A ${newSp}`,
             { changedStructure: true },
-            ["itemSpacing"]
+            ["itemSpacing"],
+            diffSp
           );
         }
       }
@@ -1102,20 +1183,23 @@
             `\u5185\u8FB9\u8DDD\u7EDF\u4E00\u6539\u4E3A ${padDesc}`,
             `\u5185\u8FB9\u8DDD\u6539\u4E3A ${padDesc}`,
             { changedStructure: true },
-            ["padding"]
+            ["padding"],
+            maxPadDiff
           );
         }
       }
     }
     if (filterRules.enablePositionAndSize && curr.type !== "TEXT" && curr.type !== "GROUP" && (Math.abs(prev.width - curr.width) > 1 || Math.abs(prev.height - curr.height) > 1)) {
       const sizeStr = `${curr.width}\xD7${curr.height}px`;
+      const sizeDelta = Math.max(Math.abs(prev.width - curr.width), Math.abs(prev.height - curr.height));
       pushDiff(
         "\u95F4\u8DDD\u4E0E\u6392\u7248",
         `\u5C3A\u5BF8\u6539\u4E3A ${sizeStr}`,
         `\u5C3A\u5BF8\u7EDF\u4E00\u6539\u4E3A ${sizeStr}`,
         `\u5C3A\u5BF8\u6539\u4E3A ${sizeStr}`,
         { changedStructure: true },
-        ["width", "height"]
+        ["width", "height"],
+        sizeDelta
       );
     }
     if (filterRules.enableComponentState && curr.type === "INSTANCE") {
@@ -1334,11 +1418,24 @@
         allRawDiffs.push(d);
       }
     }
-    if (allRawDiffs.length <= 1) {
-      return { validDiffs: allRawDiffs };
+    const filteredRawDiffs = filterRules.customRules && filterRules.customRules.length > 0 ? allRawDiffs.filter(
+      (d) => !isMatchedByCustomRules(
+        {
+          nodeName: d.nodeName,
+          moduleName: d.moduleName,
+          screenName: d.screenName,
+          category: d.category,
+          description: d.description,
+          deltaPx: d.deltaPx
+        },
+        filterRules.customRules
+      )
+    ) : allRawDiffs;
+    if (filteredRawDiffs.length <= 1) {
+      return { validDiffs: filteredRawDiffs };
     }
     const parentsWithSourceChanges = /* @__PURE__ */ new Set();
-    for (const diff of allRawDiffs) {
+    for (const diff of filteredRawDiffs) {
       if (diff.changedText || diff.changedStyle || diff.changedStructure) {
         if (diff.parentId) {
           parentsWithSourceChanges.add(diff.parentId);
@@ -1346,7 +1443,7 @@
       }
     }
     const validDiffs = [];
-    for (const diff of allRawDiffs) {
+    for (const diff of filteredRawDiffs) {
       if (diff.parentIsAutoLayout && diff.changedPosition && !diff.changedText && !diff.changedStyle && !diff.changedStructure && parentsWithSourceChanges.has(diff.parentId)) {
         continue;
       }
@@ -1368,6 +1465,19 @@
     const groupedMap = /* @__PURE__ */ new Map();
     for (const diff of allDiffs) {
       if (isBlockedByKeyword(diff.nodeName, diff.moduleName, void 0, filterRules.blockedKeywords)) {
+        continue;
+      }
+      if (isMatchedByCustomRules(
+        {
+          nodeName: diff.nodeName,
+          moduleName: diff.moduleName,
+          screenName: diff.screenName,
+          category: diff.category,
+          description: diff.description,
+          deltaPx: diff.deltaPx
+        },
+        filterRules.customRules
+      )) {
         continue;
       }
       const diffSig = getItemIgnoreSignature({
@@ -1447,6 +1557,7 @@
         detectedAt,
         timestamp,
         isNewBatch,
+        deltaPx: first.deltaPx,
         candidates,
         componentLinkKey: first.componentLinkKey
       };
@@ -1603,7 +1714,7 @@
       hasChanges
     };
   }
-  function mergeAnnotationDescriptions(existingCleanDesc, newCleanDesc, targetName) {
+  function mergeAnnotationDescriptions(existingCleanDesc, newCleanDesc, targetName = "") {
     const oldTrim = (existingCleanDesc || "").trim();
     const newTrim = (newCleanDesc || "").trim();
     if (!oldTrim) return newTrim;
@@ -1704,7 +1815,7 @@
     return description;
   }
 
-  // src/code.ts
+  // 1.2.0/src/code.ts
   var FULL_WIDTH = 440;
   var FULL_HEIGHT = 560;
   var MINI_WIDTH = 86;
@@ -1717,10 +1828,76 @@
   var isAnalyzing = false;
   var isAnalysisPaused = false;
   var isAnalysisCancelled = false;
+  var isUiTabHidden = false;
+  var isTimerThrottled = false;
+  var lastRealYieldEndMs = Date.now();
+  var pendingYieldResolvers = [];
   var savedWindowSize = { width: FULL_WIDTH, height: FULL_HEIGHT };
+  function flushPendingYields() {
+    if (pendingYieldResolvers.length === 0) return;
+    const list = pendingYieldResolvers;
+    pendingYieldResolvers = [];
+    for (const r of list) {
+      try {
+        r();
+      } catch (_e) {
+      }
+    }
+  }
+  async function yieldForUiPaint(ms = 24) {
+    if (isUiTabHidden || isTimerThrottled) {
+      await Promise.resolve();
+      return;
+    }
+    await new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        lastRealYieldEndMs = Date.now();
+        resolve();
+      };
+      pendingYieldResolvers.push(done);
+      setTimeout(done, ms);
+    });
+  }
+  async function yieldToHost() {
+    if (isUiTabHidden || isTimerThrottled) {
+      await Promise.resolve();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastRealYieldEndMs < 24) {
+      await Promise.resolve();
+      return;
+    }
+    const waitStartMs = Date.now();
+    await new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        const elapsed = Date.now() - waitStartMs;
+        if (elapsed > 45) {
+          isTimerThrottled = true;
+        }
+        lastRealYieldEndMs = Date.now();
+        resolve();
+      };
+      pendingYieldResolvers.push(done);
+      try {
+        figma.ui.postMessage({ type: "__YIELD_PING__" });
+      } catch (_e) {
+      }
+      setTimeout(done, 4);
+    });
+  }
   async function checkPauseOrCancel() {
     while (isAnalysisPaused && !isAnalysisCancelled) {
-      await new Promise((r) => setTimeout(r, 80));
+      await new Promise((r) => {
+        pendingYieldResolvers.push(r);
+        setTimeout(r, 80);
+      });
     }
     return isAnalysisCancelled;
   }
@@ -1759,14 +1936,16 @@
           const checkInstanceInternalStyle = parsed._userExplicitInstanceToggle === true ? Boolean(parsed.checkInstanceInternalStyle) : true;
           return __spreadProps(__spreadValues(__spreadValues({}, DEFAULT_FILTER_RULES), parsed), {
             checkInstanceInternalStyle,
-            blockedKeywords: Array.isArray(parsed.blockedKeywords) ? parsed.blockedKeywords : [...DEFAULT_FILTER_RULES.blockedKeywords]
+            blockedKeywords: Array.isArray(parsed.blockedKeywords) ? parsed.blockedKeywords : [...DEFAULT_FILTER_RULES.blockedKeywords],
+            customRules: Array.isArray(parsed.customRules) ? parsed.customRules : []
           });
         }
       }
     } catch (_e) {
     }
     return __spreadProps(__spreadValues({}, DEFAULT_FILTER_RULES), {
-      blockedKeywords: [...DEFAULT_FILTER_RULES.blockedKeywords]
+      blockedKeywords: [...DEFAULT_FILTER_RULES.blockedKeywords],
+      customRules: []
     });
   }
   function saveFilterRules(rules) {
@@ -1807,6 +1986,19 @@
     if (isBlockedByKeyword(item.targetNodeName, item.moduleName || "", item.screenName, rules.blockedKeywords)) {
       return false;
     }
+    if (isMatchedByCustomRules(
+      {
+        nodeName: item.targetNodeName,
+        moduleName: item.moduleName,
+        screenName: item.screenName,
+        category: item.category,
+        description: item.description,
+        deltaPx: item.deltaPx
+      },
+      rules.customRules
+    )) {
+      return false;
+    }
     const cat = item.category;
     if (cat === "\u6587\u5B57\u5185\u5BB9" && !rules.enableText) return false;
     if (cat === "\u5B57\u53F7\u5927\u5C0F" && !rules.enableFontSize) return false;
@@ -1824,6 +2016,7 @@
     const mergedLogMap = /* @__PURE__ */ new Map();
     const ignoredSigSet = /* @__PURE__ */ new Set();
     let lastSelectedScreenIds;
+    let hasCustomAreaSelection = false;
     let lastAnalysisSummary;
     const filterRules = loadFilterRules();
     for (const key of LEGACY_PAGE_STATE_KEYS) {
@@ -1839,6 +2032,7 @@
         }
         if (!lastSelectedScreenIds && Array.isArray(parsed.lastSelectedScreenIds) && parsed.lastSelectedScreenIds.length > 0) {
           lastSelectedScreenIds = parsed.lastSelectedScreenIds;
+          hasCustomAreaSelection = Boolean(parsed.hasCustomAreaSelection);
         }
         if (!lastAnalysisSummary && parsed.lastAnalysisSummary) {
           lastAnalysisSummary = parsed.lastAnalysisSummary;
@@ -1884,6 +2078,7 @@
       followUpItems: Array.from(mergedFollowUpMap.values()),
       logItems: Array.from(mergedLogMap.values()),
       lastSelectedScreenIds,
+      hasCustomAreaSelection,
       lastAnalysisSummary,
       ignoredSignatures: Array.from(ignoredSigSet).slice(-2e3)
     };
@@ -2190,12 +2385,18 @@
     }
     return null;
   }
+  var loadedPageSectionsCache = /* @__PURE__ */ new Map();
   function buildQuickAreaCatalog() {
     const pages = [];
     let currentPageScreenIds = [];
     for (const page of figma.root.children) {
       if (page.id === figma.currentPage.id) {
-        const { sections } = extractSectionsForPage(page);
+        let sections = [];
+        try {
+          sections = extractSectionsForPage(page).sections;
+          loadedPageSectionsCache.set(page.id, sections);
+        } catch (_e) {
+        }
         const ids = [];
         for (const sec of sections) {
           for (const s of sec.screens) {
@@ -2209,6 +2410,13 @@
           isLoaded: true,
           sections
         });
+      } else if (loadedPageSectionsCache.has(page.id)) {
+        pages.push({
+          id: page.id,
+          name: page.name,
+          isLoaded: true,
+          sections: loadedPageSectionsCache.get(page.id) || []
+        });
       } else {
         pages.push({
           id: page.id,
@@ -2218,10 +2426,14 @@
         });
       }
     }
-    const selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
-      id: s.id,
-      name: s.name || "\u672A\u547D\u540D\u753B\u677F"
-    }));
+    let selScreens = [];
+    try {
+      selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
+        id: s.id,
+        name: s.name || "\u672A\u547D\u540D\u753B\u677F"
+      }));
+    } catch (_e) {
+    }
     return {
       pages,
       currentPageScreenIds,
@@ -2242,8 +2454,13 @@
   async function syncFollowUpWithCanvasAnnotations(state) {
     let changed = false;
     const nowMs = Date.now();
+    let checkedCount = 0;
     for (const item of state.followUpItems) {
       if (item.completed) continue;
+      checkedCount++;
+      if (checkedCount % 12 === 0) {
+        await yieldToHost();
+      }
       const node = await figma.getNodeByIdAsync(item.targetNodeId);
       if (!node || node.removed) {
         item.completed = true;
@@ -2291,17 +2508,22 @@
     return Array.isArray(anns) && anns.length > 0 && anns.some((a) => String((a == null ? void 0 : a.label) || (a == null ? void 0 : a.labelMarkdown) || "").trim() !== "");
   }
   async function sendInitialStateToUI() {
+    await yieldForUiPaint(16);
+    if (typeof figma.currentPage.loadAsync === "function") {
+      try {
+        await figma.currentPage.loadAsync();
+        await yieldForUiPaint(12);
+      } catch (_e) {
+      }
+    }
     let state = loadGlobalTagState();
     const nowMs = Date.now();
     const cleanupRes = runAutoCleanupOnState(state, nowMs);
     state = cleanupRes.cleanedState;
-    if (cleanupRes.expiredPendingItems.length > 0) {
-      await mergePendingItemsIntoBaseline(cleanupRes.expiredPendingItems);
-    }
-    await syncFollowUpWithCanvasAnnotations(state);
     const catalog = buildQuickAreaCatalog();
-    if (!state.lastSelectedScreenIds || state.lastSelectedScreenIds.length === 0) {
+    if (!state.hasCustomAreaSelection || !state.lastSelectedScreenIds || state.lastSelectedScreenIds.length === 0) {
       state.lastSelectedScreenIds = catalog.currentPageScreenIds;
+      state.hasCustomAreaSelection = false;
     }
     saveGlobalTagState(state);
     const filterRules = loadFilterRules();
@@ -2316,15 +2538,31 @@
       phraseMemory,
       selectionSummary: getSelectionSummaryForMini()
     });
+    setTimeout(async () => {
+      try {
+        if (isAnalyzing) return;
+        if (cleanupRes.expiredPendingItems.length > 0) {
+          await mergePendingItemsIntoBaseline(cleanupRes.expiredPendingItems);
+        }
+        if (isAnalyzing) return;
+        const changed = await syncFollowUpWithCanvasAnnotations(state);
+        if (changed && !isAnalyzing) {
+          saveGlobalTagState(state);
+          figma.ui.postMessage({ type: "STATE_UPDATED", state });
+        }
+      } catch (_e) {
+      }
+    }, 120);
   }
-  async function runBackgroundAnalysisOnScreenIds(targetScreenIds, allowedSubtreeNodeIds, fromMiniMode = false) {
+  var lastProgressPayload = null;
+  async function runBackgroundAnalysisOnScreenIds(targetScreenIds, allowedSubtreeNodeIds, fromMiniMode = false, scopePersistence = "keep") {
     if (isAnalyzing) return;
     const uniqueIds = Array.from(new Set(targetScreenIds)).filter(Boolean);
     if (uniqueIds.length === 0) {
-      figma.notify("\u8BF7\u5148\u5728\u533A\u57DF\u9009\u62E9\u5668\u4E2D\u52FE\u9009\u81F3\u5C11\u4E00\u5F20\u8BBE\u8BA1\u56FE");
+      figma.notify("\u8BF7\u5148\u9009\u62E9\u81F3\u5C11\u4E00\u5F20\u753B\u677F");
       figma.ui.postMessage({
         type: "TOAST_HINT",
-        message: "\u8BF7\u5148\u5728\u533A\u57DF\u9009\u62E9\u5668\u4E2D\u52FE\u9009\u81F3\u5C11\u4E00\u5F20\u8BBE\u8BA1\u56FE"
+        message: "\u8BF7\u5148\u9009\u62E9\u81F3\u5C11\u4E00\u5F20\u753B\u677F"
       });
       return;
     }
@@ -2332,21 +2570,37 @@
     isAnalyzing = true;
     isAnalysisPaused = false;
     isAnalysisCancelled = false;
-    let state = loadGlobalTagState();
-    const filterRules = loadFilterRules();
-    const ignoredSet = new Set(state.ignoredSignatures || []);
-    if (!allowedSubtreeNodeIds) {
-      state.lastSelectedScreenIds = uniqueIds;
-      saveGlobalTagState(state);
-    }
+    lastRealYieldEndMs = Date.now();
+    lastProgressPayload = {
+      type: "ANALYSIS_PROGRESS",
+      percent: 5,
+      currentIndex: 1,
+      totalScreens: uniqueIds.length,
+      screenName: "\u51C6\u5907\u4E2D..."
+    };
     figma.ui.postMessage({
       type: "ANALYSIS_STARTED",
       totalScreens: uniqueIds.length
     });
+    await yieldForUiPaint(28);
+    let state = loadGlobalTagState();
+    const filterRules = loadFilterRules();
+    const ignoredSet = new Set(state.ignoredSignatures || []);
+    if (scopePersistence === "custom_area") {
+      const currentPageIds = buildQuickAreaCatalog().currentPageScreenIds;
+      const isExactCurrentPage = uniqueIds.length === currentPageIds.length && uniqueIds.every((id) => currentPageIds.includes(id));
+      state.lastSelectedScreenIds = uniqueIds;
+      state.hasCustomAreaSelection = !isExactCurrentPage;
+      saveGlobalTagState(state);
+    }
+    await yieldToHost();
     try {
       const allDiffs = [];
       const analyzedScreenIdSet = /* @__PURE__ */ new Set();
+      const ensuredPageIds = /* @__PURE__ */ new Set();
       let newlyBaselinesCount = 0;
+      let lastScreenMacroYieldMs = Date.now();
+      let lastProgressPostMs = 0;
       for (let i = 0; i < uniqueIds.length; i++) {
         if (await checkPauseOrCancel()) {
           break;
@@ -2358,16 +2612,37 @@
           continue;
         }
         const owningPage = findOwningPage(node);
+        if (owningPage && !ensuredPageIds.has(owningPage.id)) {
+          ensuredPageIds.add(owningPage.id);
+          if (typeof owningPage.loadAsync === "function") {
+            try {
+              await owningPage.loadAsync();
+              await yieldForUiPaint(24);
+            } catch (_e) {
+            }
+          }
+        }
         const pageName = owningPage ? owningPage.name : figma.currentPage.name;
         const isCompLib = isComponentLibraryScreen(node, pageName);
-        figma.ui.postMessage({
+        lastProgressPayload = {
           type: "ANALYSIS_PROGRESS",
           percent: Math.max(5, basePercent),
           currentIndex: i + 1,
           totalScreens: uniqueIds.length,
-          screenName: node.name || "\u8BBE\u8BA1\u56FE"
-        });
-        await new Promise((resolve) => setTimeout(resolve, 8));
+          screenName: node.name || "\u672A\u547D\u540D\u753B\u677F"
+        };
+        const nowScreenMs = Date.now();
+        if (i === 0 || i === uniqueIds.length - 1 || nowScreenMs - lastProgressPostMs >= 45) {
+          lastProgressPostMs = nowScreenMs;
+          try {
+            figma.ui.postMessage(lastProgressPayload);
+          } catch (_e) {
+          }
+        }
+        if (i === 0 || nowScreenMs - lastScreenMacroYieldMs >= 24) {
+          await yieldToHost();
+          lastScreenMacroYieldMs = Date.now();
+        }
         if (await checkPauseOrCancel()) {
           break;
         }
@@ -2379,20 +2654,30 @@
                 99,
                 basePercent + Math.round(1 / uniqueIds.length * Math.min(80, processedNodes / 8))
               );
-              figma.ui.postMessage({
+              lastProgressPayload = {
                 type: "ANALYSIS_PROGRESS",
                 percent: Math.max(8, subProgress),
                 currentIndex: i + 1,
                 totalScreens: uniqueIds.length,
-                screenName: node.name || "\u8BBE\u8BA1\u56FE"
-              });
+                screenName: node.name || "\u672A\u547D\u540D\u753B\u677F"
+              };
+              const sliceNowMs = Date.now();
+              if (sliceNowMs - lastProgressPostMs >= 45) {
+                lastProgressPostMs = sliceNowMs;
+                try {
+                  figma.ui.postMessage(lastProgressPayload);
+                } catch (_e) {
+                }
+              }
             },
-            checkPauseOrCancel
+            checkPauseOrCancel,
+            yieldToHost
           );
           const baselineCandidates = loadAllScreenBaselineCandidates(node);
           if (baselineCandidates.length === 0) {
             saveScreenBaseline(node, currentSnapshot, true);
             newlyBaselinesCount++;
+            await yieldToHost();
             continue;
           }
           analyzedScreenIdSet.add(screenId);
@@ -2423,6 +2708,7 @@
           }
           if (chosenKey !== BASELINE_PLUGIN_DATA_KEY) {
             saveScreenBaseline(node, chosenBaseline, true);
+            await yieldToHost();
           }
           for (const d of validDiffs) {
             if (allowedSubtreeNodeIds && !allowedSubtreeNodeIds.has(d.nodeId) && !allowedSubtreeNodeIds.has(d.moduleId) && !allowedSubtreeNodeIds.has(d.screenId)) {
@@ -2463,13 +2749,13 @@
       saveGlobalTagState(state);
       if (fromMiniMode) {
         const elapsed = Date.now() - analysisStartMs;
-        if (elapsed < 460) {
+        if (elapsed < 460 && !isUiTabHidden && !isTimerThrottled) {
           await new Promise((r) => setTimeout(r, 460 - elapsed));
         }
         figma.ui.resize(savedWindowSize.width, savedWindowSize.height);
       }
       if (isAnalysisCancelled) {
-        const cancelHint = allDiffs.length > 0 ? `\u5DF2\u53D6\u6D88\u7EE7\u7EED\u626B\u63CF\uFF0C\u4E3A\u60A8\u4FDD\u7559\u5DF2\u68C0\u51FA\u7684 ${state.pendingItems.length} \u9879\u6539\u52A8` : "\u5DF2\u53D6\u6D88\u5206\u6790";
+        const cancelHint = allDiffs.length > 0 ? `\u5DF2\u505C\u6B62\u5BF9\u6BD4\uFF0C\u4FDD\u7559\u5DF2\u53D1\u73B0\u7684 ${state.pendingItems.length} \u5904\u6539\u52A8` : "\u5DF2\u505C\u6B62\u5BF9\u6BD4";
         figma.notify(cancelHint);
         figma.ui.postMessage({
           type: "ANALYSIS_CANCELLED",
@@ -2481,11 +2767,11 @@
       }
       let finishHint = "";
       if (newlyBaselinesCount > 0 && allDiffs.length === 0) {
-        finishHint = `\u5DF2\u5B8C\u6210 ${newlyBaselinesCount} \u5F20\u65B0\u8BBE\u8BA1\u56FE\u7684\u9996\u6B21\u5168\u91CF\u5206\u6790\u5E76\u8BB0\u5F55\u521D\u59CB\u72B6\u6001\uFF0C\u540E\u7EED\u4FEE\u6539\u540E\u70B9\u5237\u65B0\u5373\u53EF\u8BC6\u522B`;
+        finishHint = `\u5DF2\u8BB0\u5F55 ${newlyBaselinesCount} \u5F20\u753B\u677F\u7684\u5F53\u524D\u72B6\u6001\uFF0C\u4FEE\u6539\u540E\u70B9\u300C\u5237\u65B0\u300D\u5373\u53EF\u67E5\u770B\u53D8\u5316`;
       } else if (allDiffs.length > 0) {
-        finishHint = `\u5206\u6790\u5B8C\u6210\uFF0C\u53D1\u73B0 ${state.pendingItems.length} \u9879\u5F85\u6253\u6807\u6539\u52A8`;
+        finishHint = `\u5BF9\u6BD4\u5B8C\u6210\uFF0C\u5171 ${state.pendingItems.length} \u5904\u5F85\u6253\u6807\u6539\u52A8`;
       } else {
-        finishHint = `\u5206\u6790\u5B8C\u6210\uFF0C\u6240\u9009\u8303\u56F4\u6682\u65E0\u65B0\u6539\u52A8`;
+        finishHint = "\u5BF9\u6BD4\u5B8C\u6210\uFF0C\u6682\u65E0\u65B0\u6539\u52A8";
       }
       figma.notify(finishHint);
       figma.ui.postMessage({
@@ -2500,7 +2786,7 @@
       }
       figma.ui.postMessage({
         type: "ANALYSIS_ERROR",
-        message: "\u540E\u53F0\u5206\u6790\u8FC7\u7A0B\u4E2D\u9047\u5230\u95EE\u9898\uFF0C\u8BF7\u91CD\u8BD5",
+        message: "\u5BF9\u6BD4\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5",
         autoExpandFromMini: fromMiniMode
       });
     } finally {
@@ -2514,12 +2800,12 @@
     const sel = figma.currentPage.selection || [];
     if (sel.length === 0) {
       const state = loadGlobalTagState();
-      const fallbackIds = state.lastSelectedScreenIds && state.lastSelectedScreenIds.length > 0 ? state.lastSelectedScreenIds : buildQuickAreaCatalog().currentPageScreenIds;
+      const fallbackIds = state.hasCustomAreaSelection && state.lastSelectedScreenIds && state.lastSelectedScreenIds.length > 0 ? state.lastSelectedScreenIds : buildQuickAreaCatalog().currentPageScreenIds;
       if (fallbackIds.length === 0) {
-        figma.notify("\u5F53\u524D\u9875\u9762\u6CA1\u6709\u53EF\u5206\u6790\u7684\u8BBE\u8BA1\u56FE\u753B\u677F");
+        figma.notify("\u5F53\u524D\u9875\u9762\u6CA1\u6709\u53EF\u5BF9\u6BD4\u7684\u753B\u677F");
         return;
       }
-      await runBackgroundAnalysisOnScreenIds(fallbackIds, void 0, true);
+      await runBackgroundAnalysisOnScreenIds(fallbackIds, void 0, true, "keep");
       return;
     }
     const owningScreenIds = [];
@@ -2554,14 +2840,14 @@
       }
     }
     if (owningScreenIds.length === 0) {
-      figma.notify("\u9009\u4E2D\u7684\u5BF9\u8C61\u4E0D\u5728\u4EFB\u4F55\u8BBE\u8BA1\u56FE\u753B\u677F\u5185");
+      figma.notify("\u9009\u4E2D\u7684\u56FE\u5C42\u4E0D\u5728\u753B\u677F\u5185");
       return;
     }
     await runBackgroundAnalysisOnScreenIds(owningScreenIds, allowedNodeIds, true);
   }
   async function executeTaggingForPendingItems(itemsToSubmit, forceModuleSummary = false) {
     if (!itemsToSubmit || itemsToSubmit.length === 0) {
-      figma.notify("\u8BF7\u5148\u9009\u62E9\u9700\u8981\u6253\u6807\u7684\u6539\u52A8\u9879");
+      figma.notify("\u8BF7\u5148\u52FE\u9009\u8981\u6253\u6807\u7684\u6539\u52A8");
       return;
     }
     const state = loadGlobalTagState();
@@ -2693,33 +2979,49 @@
       figma.commitUndo();
     } catch (_ignore) {
     }
-    figma.notify("\u6253\u6807\u6210\u529F");
+    const doneToast = `\u5DF2\u6253\u6807 ${itemsToSubmit.length} \u5904\u6539\u52A8`;
+    figma.notify(doneToast);
     figma.ui.postMessage({
       type: "TAG_SUBMIT_SUCCESS",
       state,
-      toastMessage: "\u6253\u6807\u6210\u529F"
+      toastMessage: doneToast
     });
     await mergePendingItemsIntoBaseline(itemsToSubmit);
   }
   figma.on("selectionchange", () => {
-    const selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
-      id: s.id,
-      name: s.name || "\u672A\u547D\u540D\u753B\u677F"
-    }));
-    figma.ui.postMessage({
-      type: "SELECTION_SCREENS_UPDATED",
-      selectionScreens: selScreens,
-      selectionSummary: getSelectionSummaryForMini()
-    });
+    try {
+      const selScreens = resolveScreensFromSelection(figma.currentPage.selection).map((s) => ({
+        id: s.id,
+        name: s.name || "\u672A\u547D\u540D\u753B\u677F"
+      }));
+      figma.ui.postMessage({
+        type: "SELECTION_SCREENS_UPDATED",
+        selectionScreens: selScreens,
+        selectionSummary: getSelectionSummaryForMini()
+      });
+    } catch (_e) {
+    }
   });
-  figma.on("currentpagechange", () => {
-    const catalog = buildQuickAreaCatalog();
-    figma.ui.postMessage({
-      type: "CATALOG_UPDATED",
-      currentPageId: figma.currentPage.id,
-      currentPageName: figma.currentPage.name,
-      catalog
-    });
+  figma.on("currentpagechange", async () => {
+    try {
+      if (typeof figma.currentPage.loadAsync === "function") {
+        await figma.currentPage.loadAsync();
+      }
+      const catalog = buildQuickAreaCatalog();
+      const state = loadGlobalTagState();
+      if (!state.hasCustomAreaSelection) {
+        state.lastSelectedScreenIds = catalog.currentPageScreenIds;
+        saveGlobalTagState(state);
+      }
+      figma.ui.postMessage({
+        type: "CATALOG_UPDATED",
+        currentPageId: figma.currentPage.id,
+        currentPageName: figma.currentPage.name,
+        catalog,
+        state
+      });
+    } catch (_e) {
+    }
   });
   figma.ui.onmessage = async (msg) => {
     if (!msg || typeof msg.type !== "string") return;
@@ -2736,12 +3038,36 @@
           await pageNode.loadAsync();
         }
         const { sections } = extractSectionsForPage(pageNode);
+        loadedPageSectionsCache.set(pageId, sections);
         figma.ui.postMessage({
           type: "PAGE_SECTIONS_LOADED",
           pageId,
           sections
         });
       } catch (_err) {
+      }
+      return;
+    }
+    if (msg.type === "PRELOAD_ALL_PAGES_SECTIONS") {
+      for (const pageNode of figma.root.children) {
+        if (isAnalyzing) break;
+        if (loadedPageSectionsCache.has(pageNode.id)) continue;
+        try {
+          await yieldForUiPaint(16);
+          if (isAnalyzing) break;
+          if (typeof pageNode.loadAsync === "function") {
+            await pageNode.loadAsync();
+            await yieldForUiPaint(16);
+          }
+          const { sections } = extractSectionsForPage(pageNode);
+          loadedPageSectionsCache.set(pageNode.id, sections);
+          figma.ui.postMessage({
+            type: "PAGE_SECTIONS_LOADED",
+            pageId: pageNode.id,
+            sections
+          });
+        } catch (_err) {
+        }
       }
       return;
     }
@@ -2799,34 +3125,77 @@
       figma.ui.postMessage({ type: "STATE_UPDATED", state });
       return;
     }
+    if (msg.type === "__YIELD_PONG__") {
+      if (typeof msg.hidden === "boolean") {
+        isUiTabHidden = msg.hidden;
+        if (!msg.hidden) {
+          isTimerThrottled = false;
+        }
+      }
+      flushPendingYields();
+      return;
+    }
+    if (msg.type === "UI_TAB_VISIBILITY_CHANGED") {
+      isUiTabHidden = Boolean(msg.hidden);
+      if (!isUiTabHidden) {
+        isTimerThrottled = false;
+      }
+      flushPendingYields();
+      return;
+    }
+    if (msg.type === "UI_TAB_VISIBLE_PING") {
+      isUiTabHidden = false;
+      isTimerThrottled = false;
+      flushPendingYields();
+      if (isAnalyzing && lastProgressPayload) {
+        try {
+          figma.ui.postMessage(__spreadProps(__spreadValues({}, lastProgressPayload), {
+            paused: isAnalysisPaused
+          }));
+        } catch (_e) {
+        }
+      } else {
+        const state = loadGlobalTagState();
+        const catalog = buildQuickAreaCatalog();
+        figma.ui.postMessage({
+          type: "CATALOG_UPDATED",
+          currentPageId: figma.currentPage.id,
+          currentPageName: figma.currentPage.name,
+          catalog,
+          state,
+          isAnalyzing: false
+        });
+      }
+      return;
+    }
     if (msg.type === "ANALYZE_CURRENT_SELECTION") {
       const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
       if (selScreens.length === 0) {
-        figma.notify("\u5F53\u524D\u9F20\u6807\u9009\u4E2D\u7684\u5BF9\u8C61\u4E0D\u5305\u542B\u53EF\u5206\u6790\u7684\u8BBE\u8BA1\u56FE\u753B\u677F");
+        figma.notify("\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u753B\u677F\u6216\u56FE\u5C42");
         figma.ui.postMessage({
           type: "TOAST_HINT",
-          message: "\u5F53\u524D\u9F20\u6807\u9009\u4E2D\u7684\u5BF9\u8C61\u4E0D\u5305\u542B\u53EF\u5206\u6790\u7684\u8BBE\u8BA1\u56FE\u753B\u677F"
+          message: "\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u753B\u677F\u6216\u56FE\u5C42"
         });
         return;
       }
       const ids = selScreens.map((s) => s.id);
-      await runBackgroundAnalysisOnScreenIds(ids);
+      await runBackgroundAnalysisOnScreenIds(ids, void 0, false, "keep");
       return;
     }
     if (msg.type === "ANALYZE_SELECTED_SCREENS") {
       const screenIds = Array.isArray(msg.screenIds) ? msg.screenIds : [];
-      await runBackgroundAnalysisOnScreenIds(screenIds);
+      await runBackgroundAnalysisOnScreenIds(screenIds, void 0, false, "custom_area");
       return;
     }
     if (msg.type === "REFRESH_LAST_AREA") {
       const state = loadGlobalTagState();
       const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
-      let targetIds = selScreens.length > 0 ? selScreens.map((s) => s.id) : state.lastSelectedScreenIds || [];
+      const catalog = buildQuickAreaCatalog();
+      let targetIds = selScreens.length > 0 ? selScreens.map((s) => s.id) : state.hasCustomAreaSelection && state.lastSelectedScreenIds && state.lastSelectedScreenIds.length > 0 ? state.lastSelectedScreenIds : catalog.currentPageScreenIds;
       if (targetIds.length === 0) {
-        const catalog = buildQuickAreaCatalog();
         targetIds = catalog.currentPageScreenIds;
       }
-      await runBackgroundAnalysisOnScreenIds(targetIds);
+      await runBackgroundAnalysisOnScreenIds(targetIds, void 0, false, "keep");
       return;
     }
     if (msg.type === "SET_MINI_MODE") {
@@ -2851,7 +3220,7 @@
       if (!nodeId) return;
       const node = await figma.getNodeByIdAsync(nodeId);
       if (!node || node.removed || !("visible" in node)) {
-        figma.notify("\u8BE5\u5BF9\u8C61\u5728\u753B\u5E03\u4E0A\u5DF2\u4E0D\u5B58\u5728");
+        figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
         return;
       }
       const owningPage = findOwningPage(node);
@@ -2930,7 +3299,7 @@
         state.ignoredSignatures = Array.from(sigs).slice(-2e3);
         saveGlobalTagState(state);
         figma.ui.postMessage({ type: "STATE_UPDATED", state });
-        figma.notify("\u5DF2\u5FFD\u7565\u8BE5\u9879\u6539\u52A8\u5E76\u6C38\u4E45\u8BB0\u5165\u57FA\u51C6");
+        figma.notify("\u5DF2\u79FB\u9664\u6B64\u6761\u6539\u52A8\uFF08\u540E\u7EED\u518D\u6539\u4ECD\u4F1A\u63D0\u9192\uFF09");
         await mergePendingItemsIntoBaseline([ignoredItem]);
       }
       return;
@@ -2949,7 +3318,7 @@
         state.ignoredSignatures = Array.from(sigs).slice(-2e3);
         saveGlobalTagState(state);
         figma.ui.postMessage({ type: "STATE_UPDATED", state });
-        figma.notify(`\u5DF2\u5FFD\u7565\u8BE5\u7EC4 ${toIgnore.length} \u9879\u6539\u52A8\u5E76\u6C38\u4E45\u8BB0\u5165\u57FA\u51C6`);
+        figma.notify(`\u5DF2\u79FB\u9664\u8FD9 ${toIgnore.length} \u5904\u6539\u52A8\uFF08\u540E\u7EED\u518D\u6539\u4ECD\u4F1A\u63D0\u9192\uFF09`);
         await mergePendingItemsIntoBaseline(toIgnore);
       }
       return;
@@ -2967,7 +3336,7 @@
         state.ignoredSignatures = Array.from(sigs).slice(-2e3);
         saveGlobalTagState(state);
         figma.ui.postMessage({ type: "STATE_UPDATED", state });
-        figma.notify(`\u5DF2\u6E05\u7A7A ${count} \u9879\u5F85\u6253\u6807\u8BB0\u5F55\uFF0C\u5F53\u524D\u753B\u677F\u72B6\u6001\u5DF2\u5B58\u4E3A\u6700\u65B0\u8D77\u70B9`);
+        figma.notify(`\u5DF2\u6E05\u7A7A ${count} \u5904\u6539\u52A8\uFF0C\u540E\u7EED\u4ECE\u5F53\u524D\u753B\u9762\u91CD\u65B0\u7B97\u8D77`);
         await mergePendingItemsIntoBaseline(toClear, true);
       }
       return;
@@ -2983,10 +3352,12 @@
       }
       const uniqueIds = Array.from(new Set(targetIds)).filter(Boolean);
       if (uniqueIds.length === 0) {
-        figma.notify("\u8BF7\u5148\u5728\u753B\u5E03\u4E0A\u9009\u4E2D\u6216\u52FE\u9009\u9700\u8981\u8BBE\u4E3A\u8D77\u70B9\u7684\u8BBE\u8BA1\u56FE");
+        figma.notify("\u8BF7\u5148\u9009\u62E9\u8981\u8BBE\u4E3A\u65B0\u8D77\u70B9\u7684\u753B\u677F");
         return;
       }
       isAnalyzing = true;
+      isAnalysisPaused = false;
+      isAnalysisCancelled = false;
       figma.ui.postMessage({
         type: "ANALYSIS_STARTED",
         totalScreens: uniqueIds.length
@@ -2994,22 +3365,62 @@
       try {
         let resetCount = 0;
         const resetIdSet = new Set(uniqueIds);
+        let lastYieldMs = Date.now();
+        let lastProgressPostMs = 0;
+        await yieldForUiPaint(24);
         for (let i = 0; i < uniqueIds.length; i++) {
+          if (await checkPauseOrCancel()) {
+            break;
+          }
           const sid = uniqueIds[i];
           const node = await figma.getNodeByIdAsync(sid);
           if (!node || node.removed || node.visible === false) continue;
           const pct = Math.max(5, Math.round((i + 1) / uniqueIds.length * 100));
-          figma.ui.postMessage({
+          lastProgressPayload = {
             type: "ANALYSIS_PROGRESS",
             percent: pct,
             currentIndex: i + 1,
             totalScreens: uniqueIds.length,
-            screenName: node.name || "\u8BBE\u8BA1\u56FE"
+            screenName: node.name || "\u672A\u547D\u540D\u753B\u677F"
+          };
+          const nowMs = Date.now();
+          if (i === 0 || i === uniqueIds.length - 1 || nowMs - lastProgressPostMs >= 45) {
+            lastProgressPostMs = nowMs;
+            figma.ui.postMessage(lastProgressPayload);
+          }
+          if (i === 0 || nowMs - lastYieldMs >= 24) {
+            await yieldToHost();
+            lastYieldMs = Date.now();
+          }
+          if (await checkPauseOrCancel()) {
+            break;
+          }
+          try {
+            const snap = await buildScreenSnapshotAsync(
+              node,
+              void 0,
+              checkPauseOrCancel,
+              yieldToHost
+            );
+            saveScreenBaseline(node, snap, true);
+            resetCount++;
+            await yieldToHost();
+          } catch (err) {
+            if (err && err.message === "ANALYSIS_CANCELLED") {
+              break;
+            }
+          }
+        }
+        if (isAnalysisCancelled) {
+          saveGlobalTagState(state);
+          const cancelHint = `\u5DF2\u505C\u6B62\u64CD\u4F5C\uFF08\u5DF2\u8BB0\u5F55 ${resetCount} \u5F20\u753B\u677F\uFF09`;
+          figma.notify(cancelHint);
+          figma.ui.postMessage({
+            type: "ANALYSIS_CANCELLED",
+            state,
+            hint: cancelHint
           });
-          await new Promise((resolve) => setTimeout(resolve, 10));
-          const snap = await buildScreenSnapshotAsync(node);
-          saveScreenBaseline(node, snap, true);
-          resetCount++;
+          return;
         }
         state.lastSelectedScreenIds = uniqueIds;
         state.pendingItems = state.pendingItems.filter((item) => !resetIdSet.has(item.screenId));
@@ -3021,7 +3432,7 @@
           diffsFoundCount: 0
         };
         saveGlobalTagState(state);
-        const hint = `\u5DF2\u5C06 ${resetCount} \u5F20\u8BBE\u8BA1\u56FE\u5F53\u524D\u72B6\u6001\u8BBE\u4E3A\u65B0\u8D77\u70B9\uFF0C\u63A5\u4E0B\u6765\u4FEE\u6539\u540E\u70B9\u5237\u65B0\u5373\u53EF\u8BC6\u522B`;
+        const hint = `\u5DF2\u5C06 ${resetCount} \u5F20\u753B\u677F\u8BBE\u4E3A\u65B0\u8D77\u70B9\uFF0C\u540E\u7EED\u4FEE\u6539\u70B9\u300C\u5237\u65B0\u300D\u5373\u53EF\u67E5\u770B\u53D8\u5316`;
         figma.notify(hint);
         figma.ui.postMessage({
           type: "ANALYSIS_FINISHED",
@@ -3031,32 +3442,44 @@
       } catch (_e) {
         figma.ui.postMessage({
           type: "ANALYSIS_ERROR",
-          message: "\u8BBE\u4E3A\u8D77\u70B9\u65F6\u9047\u5230\u95EE\u9898\uFF0C\u8BF7\u91CD\u8BD5"
+          message: "\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5"
         });
       } finally {
         isAnalyzing = false;
+        isAnalysisPaused = false;
+        isAnalysisCancelled = false;
       }
       return;
     }
     if (msg.type === "UPDATE_FILTER_RULES") {
       const currentRules = loadFilterRules();
       const incoming = msg.filterRules || {};
+      const nextCustomRules = Array.isArray(incoming.customRules) ? incoming.customRules.filter((r) => r && typeof r.label === "string") : currentRules.customRules || [];
       const nextRules = __spreadProps(__spreadValues(__spreadValues({}, currentRules), incoming), {
-        blockedKeywords: Array.isArray(incoming.blockedKeywords) ? incoming.blockedKeywords.map((k) => String(k || "").trim()).filter(Boolean) : currentRules.blockedKeywords
+        blockedKeywords: Array.isArray(incoming.blockedKeywords) ? incoming.blockedKeywords.map((k) => String(k || "").trim()).filter(Boolean) : currentRules.blockedKeywords,
+        customRules: nextCustomRules
       });
       saveFilterRules(nextRules);
       const state = loadGlobalTagState();
       const ignoredSet = new Set(state.ignoredSignatures || []);
+      const removedByNewRule = state.pendingItems.filter(
+        (item) => !isPendingItemAllowedByFilterRules(item, nextRules, ignoredSet)
+      );
       state.pendingItems = state.pendingItems.filter(
         (item) => isPendingItemAllowedByFilterRules(item, nextRules, ignoredSet)
       );
       saveGlobalTagState(state);
+      const savedMsg = removedByNewRule.length > 0 ? `\u8FC7\u6EE4\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\uFF0C\u5DF2\u81EA\u52A8\u8FC7\u6EE4 ${removedByNewRule.length} \u5904\u6539\u52A8` : "\u8FC7\u6EE4\u8BBE\u7F6E\u5DF2\u4FDD\u5B58";
       figma.ui.postMessage({
         type: "FILTER_RULES_UPDATED",
         filterRules: nextRules,
-        state
+        state,
+        toastMessage: savedMsg
       });
-      figma.notify("\u8FC7\u6EE4\u89C4\u5219\u5DF2\u4FDD\u5B58\u5E76\u751F\u6548");
+      figma.notify(savedMsg);
+      if (removedByNewRule.length > 0) {
+        await mergePendingItemsIntoBaseline(removedByNewRule);
+      }
       return;
     }
     if (msg.type === "BLOCK_KEYWORD_QUICK") {
@@ -3076,13 +3499,14 @@
         (item) => isPendingItemAllowedByFilterRules(item, rules, ignoredSet)
       );
       saveGlobalTagState(state);
+      const blockToast = `\u5DF2\u5C4F\u853D\u300C${kw}\u300D\uFF0C\u53EF\u5728\u8FC7\u6EE4\u8BBE\u7F6E\u4E2D\u6062\u590D`;
       figma.ui.postMessage({
         type: "FILTER_RULES_UPDATED",
         filterRules: rules,
         state,
-        toastMessage: `\u5DF2\u5C4F\u853D\u300C${kw}\u300D`
+        toastMessage: blockToast
       });
-      figma.notify(`\u5DF2\u5C4F\u853D\u300C${kw}\u300D`);
+      figma.notify(blockToast);
       if (removedItems.length > 0) {
         await mergePendingItemsIntoBaseline(removedItems);
       }
@@ -3113,105 +3537,152 @@
       return;
     }
     if (msg.type === "MANUAL_TAG_FROM_SELECTION") {
-      const selection = figma.currentPage.selection;
-      if (!selection || selection.length === 0) {
-        figma.notify("\u8BF7\u5148\u5728\u753B\u5E03\u4E0A\u9009\u4E2D\u5DF2\u6DFB\u52A0\u5907\u6CE8\u7684\u5BF9\u8C61");
-        figma.ui.postMessage({
-          type: "TOAST_HINT",
-          message: "\u8BF7\u5148\u5728\u753B\u5E03\u4E0A\u9009\u4E2D\u5DF2\u6DFB\u52A0\u5907\u6CE8\u7684\u5BF9\u8C61"
-        });
-        return;
-      }
-      const annotatedNodes = [];
-      const visited = /* @__PURE__ */ new Set();
-      const stack = [...selection];
-      while (stack.length > 0) {
-        const node = stack.pop();
-        if (!node || visited.has(node.id)) continue;
-        visited.add(node.id);
-        const anns = node.annotations;
-        if (Array.isArray(anns) && anns.length > 0) {
-          const rawNote = anns[0].label || anns[0].labelMarkdown || "";
-          if (String(rawNote).trim() !== "") {
+      try {
+        const selection = figma.currentPage.selection;
+        if (!selection || selection.length === 0) {
+          figma.notify("\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u5E26\u6709\u5907\u6CE8\u7684\u56FE\u5C42");
+          figma.ui.postMessage({
+            type: "TOAST_HINT",
+            message: "\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u5E26\u6709\u5907\u6CE8\u7684\u56FE\u5C42"
+          });
+          return;
+        }
+        const annotatedNodes = [];
+        const annotatedIdSet = /* @__PURE__ */ new Set();
+        const visited = /* @__PURE__ */ new Set();
+        const stack = [...selection];
+        const hasNonEmptyAnnotation = (n) => {
+          try {
+            const anns = n == null ? void 0 : n.annotations;
+            if (Array.isArray(anns) && anns.length > 0) {
+              const rawNote = anns[0].label || anns[0].labelMarkdown || "";
+              return String(rawNote).trim();
+            }
+          } catch (_e) {
+          }
+          return "";
+        };
+        while (stack.length > 0) {
+          const node = stack.pop();
+          if (!node || visited.has(node.id)) continue;
+          visited.add(node.id);
+          if (hasNonEmptyAnnotation(node) !== "" && !annotatedIdSet.has(node.id)) {
+            annotatedIdSet.add(node.id);
             annotatedNodes.push(node);
           }
-        }
-        if ("children" in node && Array.isArray(node.children)) {
-          for (const child of node.children) {
-            stack.push(child);
+          if ("children" in node && Array.isArray(node.children)) {
+            for (const child of node.children) {
+              stack.push(child);
+            }
           }
         }
-      }
-      if (annotatedNodes.length === 0) {
-        figma.notify("\u9009\u4E2D\u7684\u5BF9\u8C61\u8FD8\u6CA1\u6709\u6DFB\u52A0 Figma \u5907\u6CE8\uFF0C\u8BF7\u5148\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u624B\u52A8\u6253\u6807");
+        if (annotatedNodes.length === 0) {
+          for (const selNode of selection) {
+            let curr = selNode.parent;
+            while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT" && curr.type !== "SECTION") {
+              if (hasNonEmptyAnnotation(curr) !== "" && !annotatedIdSet.has(curr.id)) {
+                annotatedIdSet.add(curr.id);
+                annotatedNodes.push(curr);
+                break;
+              }
+              curr = curr.parent;
+            }
+          }
+        }
+        if (annotatedNodes.length === 0) {
+          figma.notify("\u9009\u4E2D\u7684\u56FE\u5C42\u8FD8\u6CA1\u6709 Figma \u5907\u6CE8\uFF0C\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u300C\u624B\u52A8\u6253\u6807\u300D");
+          figma.ui.postMessage({
+            type: "TOAST_HINT",
+            message: "\u9009\u4E2D\u7684\u56FE\u5C42\u8FD8\u6CA1\u6709 Figma \u5907\u6CE8\uFF0C\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u300C\u624B\u52A8\u6253\u6807\u300D"
+          });
+          return;
+        }
+        const page = figma.currentPage;
+        const state = loadGlobalTagState();
+        let phraseMemory = loadUserPhraseMemory();
+        const nowMs = Date.now();
+        const nowFormatted = formatTimestampToMinute(nowMs);
+        const updatedScreens = /* @__PURE__ */ new Map();
+        for (const node of annotatedNodes) {
+          const rawNote = hasNonEmptyAnnotation(node);
+          const cleanDesc = extractCleanDescriptionFromAnnotation(rawNote) || "\u624B\u52A8\u6253\u6807\u5907\u6CE8";
+          const cleanNodeName = cleanNaturalLayerName(node) || "\u7EC4\u4EF6\u5143\u7D20";
+          phraseMemory = learnFromUserPhrase(phraseMemory, cleanDesc);
+          const formattedLabel = formatAnnotationLabel(nowFormatted, cleanDesc);
+          await setNodeAnnotationSafe(node.id, formattedLabel);
+          const owningScreen = findOwningScreen(node);
+          const screenId = owningScreen ? owningScreen.id : page.id;
+          const screenName = owningScreen ? owningScreen.name : page.name;
+          if (owningScreen) {
+            let cached = updatedScreens.get(owningScreen.id);
+            if (!cached) {
+              const existingBase = loadScreenBaseline(owningScreen);
+              const base = existingBase || await buildScreenSnapshotAsync(owningScreen);
+              cached = { screen: owningScreen, base };
+              updatedScreens.set(owningScreen.id, cached);
+            }
+            mergeSingleNodeIntoBaseline(cached.base, owningScreen, node, node.id);
+          }
+          state.pendingItems = state.pendingItems.filter((p) => p.targetNodeId !== node.id);
+          const existingFollow = state.followUpItems.find(
+            (f) => f.targetNodeId === node.id && !f.completed
+          );
+          if (existingFollow && existingFollow.description === cleanDesc) {
+            existingFollow.timestamp = nowFormatted;
+            existingFollow.targetNodeName = cleanNodeName;
+            existingFollow.screenId = screenId;
+            existingFollow.screenName = screenName;
+            existingFollow.pageName = page.name;
+            continue;
+          }
+          state.followUpItems = state.followUpItems.filter(
+            (f) => f.targetNodeId !== node.id || f.completed
+          );
+          const recordId = `MANUAL_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+          state.followUpItems.unshift({
+            id: recordId,
+            targetNodeId: node.id,
+            targetNodeName: cleanNodeName,
+            screenId,
+            screenName,
+            pageName: page.name,
+            description: cleanDesc,
+            timestamp: nowFormatted,
+            createdAt: nowMs,
+            completed: false
+          });
+          state.logItems.unshift({
+            id: recordId,
+            targetNodeId: node.id,
+            targetNodeName: cleanNodeName,
+            screenId,
+            screenName,
+            pageName: page.name,
+            description: cleanDesc,
+            timestamp: nowFormatted,
+            createdAt: nowMs,
+            completed: false
+          });
+        }
+        for (const [, entry] of updatedScreens) {
+          entry.base.updatedAt = nowMs;
+          saveScreenBaseline(entry.screen, entry.base);
+        }
+        saveGlobalTagState(state);
+        saveUserPhraseMemory(phraseMemory);
+        figma.notify(`\u5DF2\u5C06 ${annotatedNodes.length} \u6761\u5907\u6CE8\u6536\u5165\u300C\u8DDF\u8FDB\u300D\u5217\u8868`);
+        figma.ui.postMessage({
+          type: "MANUAL_TAG_SUCCESS",
+          state,
+          phraseMemory
+        });
+      } catch (_err) {
+        figma.notify("\u624B\u52A8\u6253\u6807\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5");
         figma.ui.postMessage({
           type: "TOAST_HINT",
-          message: "\u9009\u4E2D\u7684\u5BF9\u8C61\u8FD8\u6CA1\u6709\u6DFB\u52A0 Figma \u5907\u6CE8\uFF0C\u8BF7\u5148\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u624B\u52A8\u6253\u6807"
-        });
-        return;
-      }
-      const page = figma.currentPage;
-      const state = loadGlobalTagState();
-      let phraseMemory = loadUserPhraseMemory();
-      const nowMs = Date.now();
-      const nowFormatted = formatShortTimestamp(nowMs);
-      for (const node of annotatedNodes) {
-        const anns = node.annotations;
-        const rawNote = anns[0].label || anns[0].labelMarkdown || "";
-        const cleanDesc = extractCleanDescriptionFromAnnotation(rawNote) || "\u624B\u52A8\u6253\u6807\u5907\u6CE8";
-        const cleanNodeName = cleanNaturalLayerName(node) || "\u7EC4\u4EF6\u5143\u7D20";
-        phraseMemory = learnFromUserPhrase(phraseMemory, cleanDesc);
-        const formattedLabel = formatAnnotationLabel(nowFormatted, cleanDesc);
-        await setNodeAnnotationSafe(node.id, formattedLabel);
-        const owningScreen = findOwningScreen(node);
-        const screenId = owningScreen ? owningScreen.id : page.id;
-        const screenName = owningScreen ? owningScreen.name : page.name;
-        if (owningScreen) {
-          const snap = await buildScreenSnapshotAsync(owningScreen);
-          const base = loadScreenBaseline(owningScreen) || snap;
-          if (snap.elements[node.id]) {
-            base.elements[node.id] = snap.elements[node.id];
-            saveScreenBaseline(owningScreen, base);
-          }
-        }
-        state.pendingItems = state.pendingItems.filter((p) => p.targetNodeId !== node.id);
-        state.followUpItems = state.followUpItems.filter(
-          (f) => f.targetNodeId !== node.id || f.completed
-        );
-        const recordId = `MANUAL_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
-        state.followUpItems.unshift({
-          id: recordId,
-          targetNodeId: node.id,
-          targetNodeName: cleanNodeName,
-          screenId,
-          screenName,
-          pageName: page.name,
-          description: cleanDesc,
-          timestamp: nowFormatted,
-          createdAt: nowMs,
-          completed: false
-        });
-        state.logItems.unshift({
-          id: recordId,
-          targetNodeId: node.id,
-          targetNodeName: cleanNodeName,
-          screenId,
-          screenName,
-          pageName: page.name,
-          description: cleanDesc,
-          timestamp: nowFormatted,
-          createdAt: nowMs,
-          completed: false
+          message: "\u624B\u52A8\u6253\u6807\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5"
         });
       }
-      saveGlobalTagState(state);
-      saveUserPhraseMemory(phraseMemory);
-      figma.notify(`\u5DF2\u5C06 ${annotatedNodes.length} \u4E2A\u5BF9\u8C61\u7684\u5907\u6CE8\u52A0\u5165\u3010\u5F00\u53D1\u8DDF\u8FDB\u3011\u4E0E\u3010\u4FEE\u6539\u65E5\u5FD7\u3011`);
-      figma.ui.postMessage({
-        type: "MANUAL_TAG_SUCCESS",
-        state,
-        phraseMemory
-      });
       return;
     }
     if (msg.type === "RESET_SINGLE_SCREEN_BASELINE") {
@@ -3224,7 +3695,7 @@
       const state = loadGlobalTagState();
       state.pendingItems = state.pendingItems.filter((item) => item.screenId !== screenId);
       saveGlobalTagState(state);
-      const sName = node.name || "\u8BE5\u753B\u677F";
+      const sName = node.name || "\u5F53\u524D\u753B\u677F";
       figma.notify(`\u5DF2\u5C06\u300C${sName}\u300D\u8BBE\u4E3A\u65B0\u8D77\u70B9`);
       figma.ui.postMessage({
         type: "STATE_UPDATED",
@@ -3248,11 +3719,11 @@
       }
       if (nextCompleted) {
         await setNodeAnnotationSafe(followItem.targetNodeId, null);
-        figma.notify("\u5DF2\u6807\u8BB0\u5B8C\u6210\uFF0C\u5E76\u81EA\u52A8\u64A4\u9664\u753B\u5E03\u4E0A\u7684\u5BF9\u5E94\u5907\u6CE8");
+        figma.notify("\u5DF2\u6807\u4E3A\u6539\u5B8C\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u81EA\u52A8\u79FB\u9664");
       } else {
         const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
         await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel);
-        figma.notify("\u5DF2\u6062\u590D\u4E3A\u5F85\u8DDF\u8FDB\uFF0C\u5E76\u91CD\u65B0\u6302\u56DE\u753B\u5E03\u5907\u6CE8");
+        figma.notify("\u5DF2\u6062\u590D\u4E3A\u5F85\u6539\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u91CD\u65B0\u6302\u56DE");
       }
       saveGlobalTagState(state);
       figma.ui.postMessage({ type: "STATE_UPDATED", state });
