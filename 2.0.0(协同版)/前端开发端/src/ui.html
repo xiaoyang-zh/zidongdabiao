@@ -699,6 +699,8 @@
       pointer-events: none;
     }
     .ios-liquid-btn {
+      position: relative;
+      z-index: 2;
       border: none;
       background: transparent;
       width: 42px;
@@ -711,7 +713,19 @@
       gap: 2px;
       cursor: pointer;
       color: #1C1C1E;
-      transition: all 0.2s ease;
+      flex-shrink: 0;
+      transition:
+        opacity 0.22s ease,
+        transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+        background 0.18s ease,
+        color 0.18s ease;
+    }
+    .ios-liquid-btn:hover:not(.active) {
+      background: rgba(118, 118, 128, 0.10);
+      color: var(--ios-blue);
+    }
+    .ios-liquid-btn:active {
+      transform: scale(0.91) !important;
     }
     .ios-liquid-btn-label {
       font-size: 9.5px;
@@ -720,21 +734,38 @@
     }
     .ios-liquid-btn.active {
       background: rgba(118, 118, 128, 0.16);
+      box-shadow: inset 0 0.5px 0.5px rgba(255, 255, 255, 0.6);
       color: var(--ios-blue);
     }
     .ios-liquid-collapse-orb {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
+      position: relative;
+      z-index: 2;
+      width: 38px;
+      height: 38px;
+      border-radius: 19px;
       border: 0.5px solid rgba(60, 60, 67, 0.14);
       background: rgba(235, 237, 242, 0.72);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
+      box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.85),
+        0 6px 18px -4px rgba(0, 0, 0, 0.12),
+        0 2px 5px rgba(0, 0, 0, 0.05);
       color: #3A3A3C;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      transition: all 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+      flex-shrink: 0;
+    }
+    .ios-liquid-collapse-orb:hover {
+      background: rgba(222, 226, 234, 0.85);
+      color: var(--ios-blue);
+      transform: scale(1.05);
+    }
+    .ios-liquid-collapse-orb:active {
+      transform: scale(0.92);
     }
 
     /* ========== 迷你模式 ========== */
@@ -792,8 +823,8 @@
       pointer-events: auto;
       touch-action: none;
     }
-    .resize-handle-l { top: 0; bottom: 16px; left: 0; width: 6px; cursor: ew-resize; }
-    .resize-handle-r { top: 0; bottom: 16px; right: 0; width: 6px; cursor: ew-resize; }
+    .resize-handle-l { top: 0; bottom: 16px; left: 0; width: 4px; cursor: ew-resize; }
+    .resize-handle-r { top: 0; bottom: 16px; right: 0; width: 4px; cursor: ew-resize; }
     .resize-handle-b { left: 16px; right: 16px; bottom: 0; height: 6px; cursor: ns-resize; }
     .resize-handle-bl { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
     .resize-handle-br { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; }
@@ -849,14 +880,14 @@
   </div>
 
   <aside class="ios-right-liquid-rail">
-    <div class="ios-liquid-bottom-stack" id="liquidBottomStack" onmouseenter="onLiquidMouseEnter()">
+    <div class="ios-liquid-bottom-stack" id="liquidBottomStack" onmouseenter="onLiquidMouseEnter()" onmouseleave="onLiquidMouseLeave()">
       <!-- 跟进子档位（待改 / 已改） -->
       <div class="ios-liquid-capsule" id="followUpSubCapsule">
-        <button type="button" class="ios-liquid-btn active" id="subTabTodo" onclick="switchSubTab('todo')" title="查看还没改完的事项">
+        <button type="button" class="ios-liquid-btn active" id="subTabTodo" onclick="switchSubTab('todo', event)" title="查看还没改完的事项">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
           <span class="ios-liquid-btn-label">待改</span>
         </button>
-        <button type="button" class="ios-liquid-btn" id="subTabDone" onclick="switchSubTab('done')" title="查看你已打对号或设计师已验收的事项">
+        <button type="button" class="ios-liquid-btn" id="subTabDone" onclick="switchSubTab('done', event)" title="查看你已打对号或设计师已验收的事项">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
           <span class="ios-liquid-btn-label">已改</span>
         </button>
@@ -864,17 +895,17 @@
 
       <!-- 主导航（仅「跟进 / 日志」，无打标入口） -->
       <div class="ios-liquid-capsule">
-        <button type="button" class="ios-liquid-btn active" id="navFollowUp" onclick="switchMainTab('followUp')" title="开发跟进列表">
+        <button type="button" class="ios-liquid-btn active" id="navFollowUp" onclick="switchMainTab('followUp', event)" title="开发跟进列表">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
           <span class="ios-liquid-btn-label">跟进</span>
         </button>
-        <button type="button" class="ios-liquid-btn" id="navLogs" onclick="switchMainTab('logs')" title="修改日志记录">
+        <button type="button" class="ios-liquid-btn" id="navLogs" onclick="switchMainTab('logs', event)" title="修改日志记录">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
           <span class="ios-liquid-btn-label">日志</span>
         </button>
       </div>
 
-      <button type="button" class="ios-liquid-collapse-orb" onclick="collapseLiquid()" title="收起侧栏">
+      <button type="button" class="ios-liquid-collapse-orb" onclick="collapseLiquid(event)" title="收起侧栏">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>
       </button>
     </div>
@@ -899,6 +930,12 @@
     let activeQuestionRowId = '';
     let pendingUndoId = '';
     let lastPulledDesignerSentAt = 0;
+    let isLiquidStackCollapsed = false;
+    let isManualCollapsed = false;
+    let liquidCollapseLock = false;
+    let isHoveringLiquidStack = false;
+    let liquidScrollTimer = null;
+    let isRestoringScroll = false;
 
     let appState = {
       followUpItems: [],
@@ -1260,28 +1297,83 @@
       parent.postMessage({ pluginMessage: { type: 'SET_MINI_MODE', mini: false } }, '*');
     }
 
-    function collapseLiquid() {
+    function collapseLiquid(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (liquidScrollTimer) {
+        clearTimeout(liquidScrollTimer);
+        liquidScrollTimer = null;
+      }
+      isManualCollapsed = true;
+      isLiquidStackCollapsed = true;
+      liquidCollapseLock = true;
       const s = document.getElementById('liquidBottomStack');
       if (s) s.classList.add('is-collapsed');
+      setTimeout(() => {
+        liquidCollapseLock = false;
+      }, 360);
     }
 
     function onLiquidMouseEnter() {
-      const s = document.getElementById('liquidBottomStack');
-      if (s) s.classList.remove('is-collapsed');
+      isHoveringLiquidStack = true;
+      if (liquidCollapseLock) return;
+      if (liquidScrollTimer) {
+        clearTimeout(liquidScrollTimer);
+        liquidScrollTimer = null;
+      }
+      isManualCollapsed = false;
+      if (isLiquidStackCollapsed) {
+        isLiquidStackCollapsed = false;
+        const s = document.getElementById('liquidBottomStack');
+        if (s) s.classList.remove('is-collapsed');
+      }
     }
 
-    function switchMainTab(tab) {
+    function onLiquidMouseLeave() {
+      isHoveringLiquidStack = false;
+      liquidCollapseLock = false;
+    }
+
+    function handleMainContentScroll() {
+      if (isRestoringScroll || isHoveringLiquidStack) return;
+      const stack = document.getElementById('liquidBottomStack');
+      if (!stack) return;
+      if (!isLiquidStackCollapsed) {
+        isLiquidStackCollapsed = true;
+        stack.classList.add('is-collapsed');
+      }
+      if (liquidScrollTimer) {
+        clearTimeout(liquidScrollTimer);
+      }
+      liquidScrollTimer = setTimeout(() => {
+        liquidScrollTimer = null;
+        if (!isManualCollapsed) {
+          isLiquidStackCollapsed = false;
+          stack.classList.remove('is-collapsed');
+        }
+      }, 300);
+    }
+
+    function switchMainTab(tab, e) {
+      if (e) e.stopPropagation();
       currentTab = tab;
       document.getElementById('navFollowUp').classList.toggle('active', tab === 'followUp');
       document.getElementById('navLogs').classList.toggle('active', tab === 'logs');
       document.getElementById('followUpSubCapsule').style.display = (tab === 'followUp') ? 'flex' : 'none';
+      const mc = document.getElementById('mainContent');
+      if (mc) mc.scrollTop = 0;
       renderContent();
     }
 
-    function switchSubTab(sub) {
+    function switchSubTab(sub, e) {
+      if (e) e.stopPropagation();
       currentSubTab = sub;
       document.getElementById('subTabTodo').classList.toggle('active', sub === 'todo');
       document.getElementById('subTabDone').classList.toggle('active', sub === 'done');
+      const mc = document.getElementById('mainContent');
+      if (mc) mc.scrollTop = 0;
       renderContent();
     }
 
@@ -1352,7 +1444,11 @@
 
       if (currentTab === 'logs') {
         renderLogs(container);
-        if (prevScrollTop > 0) container.scrollTop = prevScrollTop;
+        if (prevScrollTop > 0) {
+          isRestoringScroll = true;
+          container.scrollTop = prevScrollTop;
+          requestAnimationFrame(() => { isRestoringScroll = false; });
+        }
         return;
       }
 
@@ -1639,7 +1735,11 @@
         card.appendChild(body);
         container.appendChild(card);
       });
-      if (prevScrollTop > 0) container.scrollTop = prevScrollTop;
+      if (prevScrollTop > 0) {
+        isRestoringScroll = true;
+        container.scrollTop = prevScrollTop;
+        requestAnimationFrame(() => { isRestoringScroll = false; });
+      }
     }
 
     function renderLogs(container) {
@@ -1705,9 +1805,13 @@
       container.appendChild(card);
     }
 
-    function onLiquidStackClick() {
+    function onLiquidStackClick(e) {
+      if (liquidCollapseLock) return;
       const s = document.getElementById('liquidBottomStack');
-      if (s && s.classList.contains('is-collapsed')) {
+      if (s && (isLiquidStackCollapsed || s.classList.contains('is-collapsed'))) {
+        if (e) e.stopPropagation();
+        isManualCollapsed = false;
+        isLiquidStackCollapsed = false;
         s.classList.remove('is-collapsed');
       }
     }
@@ -1752,6 +1856,10 @@
       const liquidStackEl = document.getElementById('liquidBottomStack');
       if (liquidStackEl) {
         liquidStackEl.addEventListener('click', onLiquidStackClick);
+      }
+      const mainContentEl = document.getElementById('mainContent');
+      if (mainContentEl) {
+        mainContentEl.addEventListener('scroll', handleMainContentScroll, { passive: true });
       }
       // 前台可见时每 45 秒自动静默拉取设计师端最新变化
       setInterval(() => {
