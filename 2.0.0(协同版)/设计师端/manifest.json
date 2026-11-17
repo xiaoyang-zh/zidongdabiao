@@ -1,5 +1,5 @@
 {
-  "name": "设计稿改动自动打标 2.0.0（设计师端）",
+  "name": "自动打标-设计",
   "id": "zidongdabiao-v2-designer",
   "api": "1.0.0",
   "main": "dist/code.js",
