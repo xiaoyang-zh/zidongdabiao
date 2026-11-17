@@ -66,17 +66,17 @@
       backdrop-filter: saturate(180%) blur(20px);
       -webkit-backdrop-filter: saturate(180%) blur(20px);
       border-bottom: 0.5px solid var(--ios-separator);
-      padding: 8px 14px;
+      padding: 8px 10px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       z-index: 50;
     }
     .ios-nav-left {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
       flex: 1;
       min-width: 0;
       flex-wrap: nowrap;
@@ -85,17 +85,48 @@
     .ios-nav-right {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-    .ios-pending-only-tools {
-      display: none;
-      align-items: center;
       gap: 4px;
       flex-shrink: 0;
     }
-    .ios-pending-only-tools.show {
+    .ios-top-action-btn {
+      position: relative;
+      border: none;
+      background: rgba(118, 118, 128, 0.08);
+      border-radius: 8px;
+      height: 28px;
+      padding: 0 7px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #3C3C43;
+      cursor: pointer;
       display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .ios-top-action-btn:hover {
+      background: rgba(0, 122, 255, 0.12);
+      color: var(--ios-blue);
+    }
+    .ios-top-action-btn.has-update::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #FF3B30;
+      box-shadow: 0 0 0 1.5px #FFFFFF;
+    }
+    .ios-top-action-btn.is-busy svg {
+      animation: iosSpin 0.8s linear infinite;
+    }
+    @keyframes iosSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
     }
     .ios-minimize-icon-btn {
       width: 30px;
@@ -524,24 +555,102 @@
       top: 52px;
       left: 50%;
       transform: translateX(-50%) translateY(-12px);
-      background: rgba(28, 28, 30, 0.88);
+      background: rgba(28, 28, 30, 0.92);
       backdrop-filter: saturate(180%) blur(16px);
       -webkit-backdrop-filter: saturate(180%) blur(16px);
       color: #FFFFFF;
       font-size: 12px;
       font-weight: 500;
-      padding: 7px 16px;
+      padding: 7px 14px;
       border-radius: 99px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
       z-index: 100001;
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
     .ios-toast.show {
       opacity: 1;
       transform: translateX(-50%) translateY(0);
+    }
+    .ios-toast.has-undo {
+      pointer-events: auto;
+      padding-right: 8px;
+    }
+    .ios-toast-undo-btn {
+      border: none;
+      background: rgba(10, 132, 255, 0.92);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 99px;
+      cursor: pointer;
+      transition: background 0.14s;
+    }
+    .ios-toast-undo-btn:hover {
+      background: #409CFF;
+    }
+
+    /* 协同版：仅高亮目标新值 + 前端提问/退回行内展开条 */
+    .ios-val-hi {
+      color: #0066D6;
+      font-weight: 600;
+      background: rgba(0, 122, 255, 0.08);
+      padding: 0 3px;
+      border-radius: 4px;
+    }
+    .ios-dev-question-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255, 149, 0, 0.12);
+      color: #C76A00;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.35;
+      align-self: flex-start;
+    }
+    .ios-reject-inline-box {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .ios-reject-inline-input {
+      flex: 1;
+      height: 26px;
+      border: 1px solid rgba(255, 149, 0, 0.45);
+      background: rgba(255, 149, 0, 0.04);
+      border-radius: 7px;
+      padding: 0 8px;
+      font-size: 11px;
+      color: var(--ios-label);
+      outline: none;
+      font-family: inherit;
+    }
+    .ios-reject-inline-input:focus {
+      border-color: var(--ios-orange);
+      background: #FFFFFF;
+    }
+    .ios-verify-batch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: rgba(88, 86, 214, 0.06);
+      border-bottom: 0.5px solid rgba(88, 86, 214, 0.14);
+      border-radius: 12px 12px 0 0;
+      font-size: 11.5px;
+      color: #5856D6;
+      font-weight: 600;
     }
 
     /* ========== 中间可滚动卡片列表区（100% 满宽铺满，右侧毛玻璃胶囊直接悬浮在内容上方） ========== */
@@ -2071,9 +2180,9 @@
 
   <header class="ios-navbar" id="topSubNavbar">
     <div class="ios-nav-left">
-      <button class="ios-area-dropdown-btn" onclick="openAreaSelector()" id="btnAreaSelector" data-tip="选择要对比的页面、分区或画板">
+      <button class="ios-area-dropdown-btn" onclick="openAreaSelector()" id="btnAreaSelector" style="max-width:96px; flex-shrink:1; min-width:52px; padding:4px 6px;" data-tip="选择要对比的页面、分区或画板">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
-        <span id="areaDropdownLabel">对比范围</span>
+        <span id="areaDropdownLabel">范围</span>
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </button>
 
@@ -2082,17 +2191,19 @@
         <span>过滤</span>
       </button>
 
-      <!-- 仅当【待打标】有列表项时在顶栏显示轻量「刷新」按钮，其余列表操作放到列表头行内避免挤压顶栏 -->
-      <div class="ios-pending-only-tools" id="subBarPending">
-        <button class="ios-refresh-btn" id="btnQuickRefresh" onclick="triggerRefreshLastArea()" data-tip="重新对比当前范围，查看最新改动">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
-          <span>刷新</span>
-        </button>
-      </div>
+      <button type="button" class="ios-top-action-btn" id="btnTopRefresh" onclick="triggerRefreshLastArea()" data-tip="刷新画布：重新扫描对比当前所选画板">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        <span>刷新</span>
+      </button>
+
+      <button type="button" class="ios-top-action-btn" id="btnTopSyncUpdate" onclick="syncFromFrontendCloud(false)" oncontextmenu="onSyncUpdateBtnContextMenu(event)" data-tip="更新协同进度：拉取前端打勾与提问（右键可粘贴同步码）">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        <span id="btnTopSyncLabel">更新</span>
+      </button>
     </div>
 
     <div class="ios-nav-right">
-      <button class="ios-pill-btn" onclick="triggerManualTag()" data-tip="选中画布上已有 Figma 备注的图层，收入跟进列表并记住你的常用写法">
+      <button class="ios-pill-btn" style="padding:0 10px;" onclick="triggerManualTag()" data-tip="选中画布上已有 Figma 备注的图层，收入跟进列表并记住你的常用写法">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
         <span>手动打标</span>
       </button>
@@ -2413,6 +2524,25 @@
     </div>
   </aside>
 
+  <!-- ========== 离线同步码兜底粘贴弹层（断网或右键触发时展示） ========== -->
+  <div class="ios-modal-mask" id="pasteSyncModalMask" onclick="if(event.target===this) closePasteSyncModal()">
+    <div class="ios-selector-sheet" style="height:auto; max-height:220px;" onclick="event.stopPropagation()">
+      <div class="ios-sheet-header">
+        <div class="ios-sheet-title">粘贴前端同步码</div>
+        <button class="ios-sheet-close-btn" type="button" onclick="closePasteSyncModal()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div style="padding:12px 14px; display:flex; flex-direction:column; gap:10px;">
+        <input type="text" class="ios-kw-input" id="pasteSyncCodeModalInput" placeholder="粘贴前端发来的 QXJ2:... 同步码" onkeydown="if(event.key==='Enter') confirmPasteSyncCodeModal()">
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="ios-pill-btn" onclick="closePasteSyncModal()">取消</button>
+          <button type="button" class="ios-primary-submit-btn" style="height:30px; padding:0 14px; font-size:12px;" onclick="confirmPasteSyncCodeModal()">更新进度</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ========== 鼠标右键菜单 (iOS Context Menu) ========== -->
   <div class="ios-context-menu" id="iosContextMenu"></div>
 
@@ -2432,6 +2562,10 @@
     let syncChannelId = '';
     let isSyncingFrontend = false;
     let isPasteSyncRowOpen = false;
+    let lastSyncedFrontendSentAt = 0;
+    let hasUnreadFrontendUpdate = false;
+    let activeRejectRowId = '';
+    let pendingUndoId = '';
     let isAnalyzing = false;
     let isAnalysisPaused = false;
     let isAnalysisCancelling = false;
@@ -2611,15 +2745,81 @@
     let focusedPageId = '';
     let focusedSectionId = '';
 
-    function showIosToast(message) {
+    function showIosToast(message, undoAction) {
       const toast = document.getElementById('iosToast');
       if (!toast) return;
-      toast.textContent = message || '操作成功';
+      toast.innerHTML = '';
+      const span = document.createElement('span');
+      span.textContent = message || '操作成功';
+      toast.appendChild(span);
+
+      if (undoAction && undoAction.undoId) {
+        pendingUndoId = undoAction.undoId;
+        toast.classList.add('has-undo');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-toast-undo-btn';
+        btn.textContent = '撤回';
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          toast.classList.remove('show', 'has-undo');
+          if (toastTimer) {
+            clearTimeout(toastTimer);
+            toastTimer = null;
+          }
+          const uid = pendingUndoId;
+          pendingUndoId = '';
+          parent.postMessage({ pluginMessage: { type: 'UNDO_ACTION', undoId: uid } }, '*');
+        };
+        toast.appendChild(btn);
+      } else {
+        pendingUndoId = '';
+        toast.classList.remove('has-undo');
+      }
+
       toast.classList.add('show');
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
-        toast.classList.remove('show');
-      }, 1800);
+        toast.classList.remove('show', 'has-undo');
+      }, undoAction && undoAction.undoId ? 4200 : 1800);
+    }
+
+    /**
+     * 仅对改后的「最终目标新值」做纯视觉高亮（不挂任何点击事件，保持零卡顿）
+     */
+    function renderHighlightedDescHtml(rawText) {
+      const text = String(rawText || '');
+      const markerRe = /(?:改为|调整为|换成|替换为)\s*([^\n，。,；;]+)/g;
+      let lastIdx = 0;
+      let html = '';
+      let matched = false;
+      let m;
+      while ((m = markerRe.exec(text)) !== null) {
+        matched = true;
+        const fullMatch = m[0];
+        const targetVal = m[1];
+        const valStartInMatch = fullMatch.lastIndexOf(targetVal);
+        const prefixEnd = m.index + valStartInMatch;
+        html += escapeHtml(text.slice(lastIdx, prefixEnd));
+        html += `<span class="ios-val-hi">${escapeHtml(targetVal)}</span>`;
+        lastIdx = m.index + fullMatch.length;
+      }
+      if (!matched) {
+        return escapeHtml(text);
+      }
+      html += escapeHtml(text.slice(lastIdx));
+      return html;
+    }
+
+    async function pushDesignerStatusToCloud(payload) {
+      if (!payload || !payload.channelId) return;
+      try {
+        await fetch(`https://ntfy.sh/${encodeURIComponent(payload.channelId + '_d2f')}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+      } catch (_e) {}
     }
 
     function updateMiniButtonText() {
@@ -2920,6 +3120,9 @@
         }, '*');
         if (!hidden) {
           parent.postMessage({ pluginMessage: { type: 'UI_TAB_VISIBLE_PING' } }, '*');
+          setTimeout(() => {
+            if (!isAnalyzing && syncChannelId) syncFromFrontendCloud(true);
+          }, 400);
         }
       });
     });
@@ -2965,6 +3168,12 @@
 
         focusedPageId = currentPageId;
         updateUI();
+        if (msg.designerSyncPayload) {
+          setTimeout(() => pushDesignerStatusToCloud(msg.designerSyncPayload), 150);
+        }
+        setTimeout(() => {
+          syncFromFrontendCloud(true);
+        }, 350);
         return;
       }
 
@@ -3054,15 +3263,18 @@
       if (msg.type === 'STATE_UPDATED') {
         appState = msg.state || appState;
         if (msg.phraseMemory) phraseMemory = msg.phraseMemory;
-        if (msg.toastMessage) showIosToast(msg.toastMessage);
+        if (msg.toastMessage) showIosToast(msg.toastMessage, msg.undoAction);
+        if (msg.designerSyncPayload) pushDesignerStatusToCloud(msg.designerSyncPayload);
         updateUI();
         return;
       }
 
       if (msg.type === 'FRONTEND_SYNC_APPLIED') {
         isSyncingFrontend = false;
+        hasUnreadFrontendUpdate = false;
+        updateTopSyncButtonState();
         appState = msg.state || appState;
-        if (msg.updatedCount > 0) {
+        if (!msg.silent && msg.updatedCount > 0) {
           followUpSubTab = 'verify';
         }
         if (msg.toastMessage) showIosToast(msg.toastMessage);
@@ -3077,7 +3289,8 @@
 
       if (msg.type === 'TAG_SUBMIT_SUCCESS') {
         appState = msg.state || appState;
-        showIosToast(msg.toastMessage || msg.message || '已添加打标备注');
+        showIosToast(msg.toastMessage || msg.message || '已添加打标备注', msg.undoAction);
+        if (msg.designerSyncPayload) pushDesignerStatusToCloud(msg.designerSyncPayload);
         updateUI();
         return;
       }
@@ -3179,6 +3392,7 @@
       if (msg.type === 'MANUAL_TAG_SUCCESS') {
         appState = msg.state || appState;
         if (msg.phraseMemory) phraseMemory = msg.phraseMemory;
+        if (msg.designerSyncPayload) pushDesignerStatusToCloud(msg.designerSyncPayload);
         showIosToast('已收入「跟进」，并记住了你的常用写法');
         currentView = 'followUp';
         followUpSubTab = 'active';
@@ -3297,13 +3511,10 @@
       const selCount = defaultIds.length;
       const areaLabel = document.getElementById('areaDropdownLabel');
       areaLabel.textContent = appState.hasCustomAreaSelection
-        ? `自定义 (${selCount}张)`
-        : `当前页 (${selCount}张)`;
+        ? `自定义(${selCount})`
+        : `范围(${selCount})`;
 
-      const subBar = document.getElementById('subBarPending');
-      // 仅当【待打标】且列表有内容时才在顶部行内显现列表操作按钮，平时顶部只保留单行「区域、过滤、手动打标、纯图标最小化」
-      const showSubBar = (currentView === 'pending' && appState.pendingItems.length > 0);
-      if (subBar) subBar.classList.toggle('show', showSubBar);
+      updateTopSyncButtonState();
 
       // 切换到【开发跟进】时，在右下角主导航胶囊正上方叠放一层子胶囊（待改 / 待验收 / 已完）
       const vDock = document.getElementById('followUpVerticalDock');
@@ -3353,8 +3564,9 @@
       document.getElementById('tabFollowUp').classList.toggle('active', viewName === 'followUp');
       document.getElementById('tabLogs').classList.toggle('active', viewName === 'logs');
       if (viewName === 'followUp') {
-        // 需求七：切换到【开发跟进】时自动核验画布原生备注是否被手动删掉，若已删则自动同步销账
+        // 需求七：切换到【开发跟进】时自动核验画布备注状态并静默拉取前端最新进度
         parent.postMessage({ pluginMessage: { type: 'SYNC_FOLLOWUP_STATUS' } }, '*');
+        syncFromFrontendCloud(true);
       }
       updateUI();
     }
@@ -4069,6 +4281,62 @@
       updateUI();
     }
 
+    function updateTopSyncButtonState() {
+      const btn = document.getElementById('btnTopSyncUpdate');
+      if (!btn) return;
+      btn.classList.toggle('has-update', Boolean(hasUnreadFrontendUpdate));
+      btn.classList.toggle('is-busy', Boolean(isSyncingFrontend));
+      const lbl = document.getElementById('btnTopSyncLabel');
+      if (lbl) lbl.textContent = isSyncingFrontend ? '同步中' : '更新';
+    }
+
+    function openPasteSyncModal() {
+      const inp = document.getElementById('pasteSyncCodeModalInput');
+      if (inp) inp.value = '';
+      document.body.classList.add('has-modal-open');
+      const mask = document.getElementById('pasteSyncModalMask');
+      if (mask) mask.classList.add('open');
+      setTimeout(() => { if (inp) inp.focus(); }, 60);
+    }
+
+    function closePasteSyncModal() {
+      document.body.classList.remove('has-modal-open');
+      const mask = document.getElementById('pasteSyncModalMask');
+      if (mask) mask.classList.remove('open');
+    }
+
+    function confirmPasteSyncCodeModal() {
+      const inp = document.getElementById('pasteSyncCodeModalInput');
+      if (!inp) return;
+      const payload = parseFrontendSyncPayload(inp.value);
+      if (!payload) {
+        showIosToast('同步码格式不正确，请让前端点击「复制同步码」');
+        return;
+      }
+      closePasteSyncModal();
+      parent.postMessage({
+        pluginMessage: {
+          type: 'APPLY_FRONTEND_SYNC_PAYLOAD',
+          payload
+        }
+      }, '*');
+    }
+
+    function onSyncUpdateBtnContextMenu(e) {
+      openContextMenu(e, [
+        {
+          labelHtml: `<span>从云端拉取进度</span>`,
+          tip: '拉取前端最新打对号与疑问留言',
+          onClick: () => syncFromFrontendCloud(false)
+        },
+        {
+          labelHtml: `<span>粘贴同步码</span>`,
+          tip: '断网或内网环境下粘贴 QXJ2:... 同步码离线更新',
+          onClick: () => openPasteSyncModal()
+        }
+      ]);
+    }
+
     // ========== 2.0.0 协同版：从云端或同步码拉取前端进度 ==========
     function parseFrontendSyncPayload(rawText) {
       const s = String(rawText || '').trim();
@@ -4091,11 +4359,28 @@
       return null;
     }
 
-    async function syncFromFrontendCloud() {
+    async function syncFromFrontendCloud(silentMode = false) {
       if (isSyncingFrontend) return;
-      const ch = syncChannelId || 'qxj_dabiao_v2_default';
+      const ch = (syncChannelId || 'qxj_dabiao_v2_default') + '_f2d';
       isSyncingFrontend = true;
-      updateUI();
+      updateTopSyncButtonState();
+      if (!silentMode && syncChannelId) {
+        pushDesignerStatusToCloud({
+          v: 2,
+          role: 'designer',
+          channelId: syncChannelId,
+          sentAt: Date.now(),
+          items: (appState.followUpItems || []).map(i => ({
+            id: i.id,
+            completed: Boolean(i.completed),
+            devCompleted: Boolean(i.devCompleted),
+            rejectReason: i.rejectReason,
+            rejectedAt: i.rejectedAt,
+          })),
+          followUpItems: appState.followUpItems || [],
+          logItems: (appState.logItems || []).slice(0, 200),
+        });
+      }
       try {
         const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(ch)}/json?poll=1`, {
           method: 'GET',
@@ -4118,84 +4403,37 @@
           } catch (_ignore) {}
         }
         isSyncingFrontend = false;
+        updateTopSyncButtonState();
         if (!latestPayload) {
-          updateUI();
-          showIosToast('云端暂无前端上传记录，也可点「粘贴同步码」');
+          if (!silentMode) {
+            showIosToast('云端暂无前端上传记录，也可右键点「更新」粘贴同步码');
+          }
           return;
         }
+        if (silentMode && latestPayload.sentAt && latestPayload.sentAt <= lastSyncedFrontendSentAt) {
+          return;
+        }
+        lastSyncedFrontendSentAt = Math.max(lastSyncedFrontendSentAt, Number(latestPayload.sentAt) || 0);
         parent.postMessage({
           pluginMessage: {
             type: 'APPLY_FRONTEND_SYNC_PAYLOAD',
-            payload: latestPayload
+            payload: latestPayload,
+            silent: Boolean(silentMode)
           }
         }, '*');
       } catch (_err) {
         isSyncingFrontend = false;
-        updateUI();
-        showIosToast('网络受限，请点右侧「粘贴同步码」离线更新');
-      }
-    }
-
-    function togglePasteSyncRow() {
-      isPasteSyncRowOpen = !isPasteSyncRowOpen;
-      renderMainContent();
-    }
-
-    function applyPastedSyncCode() {
-      const inp = document.getElementById('pasteSyncCodeInput');
-      if (!inp) return;
-      const payload = parseFrontendSyncPayload(inp.value);
-      if (!payload) {
-        showIosToast('同步码格式不正确，请让前端点击「复制同步码」');
-        return;
-      }
-      isPasteSyncRowOpen = false;
-      parent.postMessage({
-        pluginMessage: {
-          type: 'APPLY_FRONTEND_SYNC_PAYLOAD',
-          payload
+        updateTopSyncButtonState();
+        if (!silentMode) {
+          showIosToast('网络受限，已打开离线同步码粘贴框');
+          openPasteSyncModal();
         }
-      }, '*');
+      }
     }
 
-    // ========== 渲染【开发跟进】（「待改 / 待验收 / 已完」三档协同闭环） ==========
+    // ========== 渲染【开发跟进】（「待改 / 待验收 / 已完」三档协同闭环，移除多余顶部同步横条） ==========
     function renderFollowUpView(container) {
-      const activeCount = appState.followUpItems.filter(i => !i.completed && !i.devCompleted).length;
       const verifyCount = appState.followUpItems.filter(i => !i.completed && i.devCompleted).length;
-      const doneCount = appState.followUpItems.filter(i => i.completed).length;
-
-      // 顶部协同同步栏（支持云端一键同步前端进度 + 粘贴同步码兜底 + 三档快捷切换）
-      const syncBar = document.createElement('div');
-      syncBar.className = 'ios-filter-card';
-      syncBar.style.padding = '8px 10px';
-      syncBar.style.gap = '6px';
-      syncBar.innerHTML = `
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-          <div style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--ios-secondary);">
-            <span>待改 <b>${activeCount}</b></span>
-            <span>·</span>
-            <span style="color:${verifyCount > 0 ? '#5856D6' : 'var(--ios-secondary)'}; font-weight:${verifyCount > 0 ? '600' : '400'};">待验收 <b>${verifyCount}</b></span>
-            <span>·</span>
-            <span>已完 <b>${doneCount}</b></span>
-          </div>
-          <div style="display:inline-flex; align-items:center; gap:5px;">
-            <button type="button" class="ios-pill-btn" style="height:24px; padding:0 9px; font-size:11px; background:rgba(0,122,255,0.1); color:var(--ios-blue);" onclick="syncFromFrontendCloud()" data-tip="拉取前端开发在插件里上传的最新已改进度">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-              <span>${isSyncingFrontend ? '同步中...' : '同步前端进度'}</span>
-            </button>
-            <button type="button" class="ios-pill-btn" style="height:24px; padding:0 8px; font-size:11px;" onclick="togglePasteSyncRow()" data-tip="内网或断网时，粘贴前端发来的同步码更新进度">
-              <span>粘贴同步码</span>
-            </button>
-          </div>
-        </div>
-        ${isPasteSyncRowOpen ? `
-          <div style="display:flex; gap:6px; margin-top:2px;">
-            <input type="text" class="ios-kw-input" id="pasteSyncCodeInput" style="height:26px; font-size:11px;" placeholder="粘贴前端复制的 QXJ2:... 同步码" onkeydown="if(event.key==='Enter') applyPastedSyncCode()">
-            <button type="button" class="ios-pill-btn" style="height:26px; padding:0 10px; font-size:11px;" onclick="applyPastedSyncCode()">确认导入</button>
-          </div>
-        ` : ''}
-      `;
-      container.appendChild(syncBar);
 
       if (appState.followUpItems.length === 0) {
         const empty = document.createElement('div');
@@ -4205,16 +4443,29 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
           </div>
           <div class="ios-empty-title">还没有跟进事项</div>
-          <div class="ios-empty-desc">打标后的改动会收在这里，前端上传进度后进入「待验收」，你核对打勾后移入「已完」并移除画布备注。</div>
+          <div class="ios-empty-desc">打标后的改动会收在这里，前端打对号后点顶部「更新」进入待验收，核对通过打勾即移除画布备注。</div>
         `;
         container.appendChild(empty);
         return;
       }
 
-      const filteredList = appState.followUpItems.filter(item => {
+      const rawFiltered = appState.followUpItems.filter(item => {
         if (followUpSubTab === 'completed') return Boolean(item.completed);
         if (followUpSubTab === 'verify') return !item.completed && Boolean(item.devCompleted);
         return !item.completed && !item.devCompleted;
+      });
+
+      // 智能优先级排序：前端提问置顶 -> 待验收 -> 普通待改
+      const filteredList = [...rawFiltered].sort((a, b) => {
+        const score = (x) => {
+          if (x.completed) return 99;
+          if (x.devQuestion) return 0;
+          if (x.devCompleted) return 1;
+          return 2;
+        };
+        const sa = score(a), sb = score(b);
+        if (sa !== sb) return sa - sb;
+        return (b.createdAt || 0) - (a.createdAt || 0);
       });
 
       if (filteredList.length === 0) {
@@ -4227,7 +4478,7 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
           </div>
           <div class="ios-empty-title">${isDoneTab ? '暂无已验收通过的记录' : isVerifyTab ? '暂无待验收的事项' : '暂无待改事项'}</div>
-          <div class="ios-empty-desc">${isDoneTab ? '验收通过打勾的事项会归档到这里。' : isVerifyTab ? '前端改完并点「上传进度」后，你点上方「同步前端进度」即可看到待验收项。' : verifyCount > 0 ? `有 ${verifyCount} 项前端已改完，可在右下角切到「待验收」核对。` : '所有待改事项均已处理完毕。'}</div>
+          <div class="ios-empty-desc">${isDoneTab ? '验收通过打勾的事项会归档到这里。' : isVerifyTab ? '前端改完打对号后，点顶部「更新」即可拉取到待验收列表。' : verifyCount > 0 ? `有 ${verifyCount} 项前端已改完，可在右下角切到「待验收」核对。` : '所有待改事项均已处理完毕。'}</div>
         `;
         container.appendChild(empty);
         return;
@@ -4236,6 +4487,30 @@
       const card = document.createElement('div');
       card.className = 'ios-card';
       card.style.marginBottom = '56px';
+
+      // 在「待验收」列表头部提供一键「全部验收通过」
+      if (followUpSubTab === 'verify' && filteredList.length > 0) {
+        const batchBar = document.createElement('div');
+        batchBar.className = 'ios-verify-batch-bar';
+        batchBar.innerHTML = `<span>前端已改完 · 共 ${filteredList.length} 项待核对</span>`;
+        const btnAllPass = document.createElement('button');
+        btnAllPass.type = 'button';
+        btnAllPass.className = 'ios-inline-tag-btn';
+        btnAllPass.style.background = '#5856D6';
+        btnAllPass.style.color = '#FFFFFF';
+        btnAllPass.textContent = '全部验收通过';
+        btnAllPass.setAttribute('data-tip', '将本页全部待验收事项标为已完，并批量移除画布备注');
+        btnAllPass.onclick = () => {
+          const ids = filteredList.map(i => i.id);
+          filteredList.forEach(i => { i.completed = true; });
+          updateUI();
+          parent.postMessage({
+            pluginMessage: { type: 'BATCH_COMPLETE_FOLLOWUP', itemIds: ids }
+          }, '*');
+        };
+        batchBar.appendChild(btnAllPass);
+        card.appendChild(batchBar);
+      }
 
       filteredList.forEach((item) => {
         const row = document.createElement('div');
@@ -4260,7 +4535,6 @@
           item.completed = nextDone;
           if (!nextDone) item.devCompleted = false;
           updateUI();
-          showIosToast(nextDone ? '验收通过，已移入「已完」并移除画布备注' : '已恢复到「待改」，画布备注已挂回');
           parent.postMessage({
             pluginMessage: { type: 'TOGGLE_FOLLOWUP_COMPLETED', itemId: item.id, completed: nextDone }
           }, '*');
@@ -4269,26 +4543,52 @@
         const main = document.createElement('div');
         main.className = 'ios-row-main';
 
-        const input = document.createElement('textarea');
-        input.rows = 1;
-        input.className = 'ios-inline-input' + (item.completed ? ' strikethrough' : '');
-        input.value = item.description;
-        input.oninput = () => autoResizeTextarea(input);
-        input.onblur = () => {
-          if (input.value.trim() !== item.description) {
-            item.description = input.value.trim();
+        // 默认展示只高亮目标新值的阅读态文案，点击即可原位变为输入框编辑
+        const descPreview = document.createElement('div');
+        descPreview.className = 'ios-desc-text' + (item.completed ? ' strikethrough' : '');
+        descPreview.style.fontSize = '12.5px';
+        descPreview.style.fontWeight = '500';
+        descPreview.style.cursor = 'text';
+        descPreview.style.lineHeight = '1.42';
+        descPreview.innerHTML = renderHighlightedDescHtml(item.description);
+
+        descPreview.onclick = () => {
+          const input = document.createElement('textarea');
+          input.rows = 1;
+          input.className = 'ios-inline-input';
+          input.value = item.description;
+          descPreview.replaceWith(input);
+          input.focus();
+          autoResizeTextarea(input);
+          input.oninput = () => autoResizeTextarea(input);
+          input.onblur = () => {
+            const val = input.value.trim();
+            if (val && val !== item.description) {
+              item.description = val;
+              parent.postMessage({
+                pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: val }
+              }, '*');
+            }
+            descPreview.innerHTML = renderHighlightedDescHtml(item.description);
+            input.replaceWith(descPreview);
+          };
+          input.onkeydown = (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              input.blur();
+            }
+          };
+          attachPhraseSuggestBar(main, input, (pickedPhrase) => {
+            const cur = input.value.trim();
+            const nextVal = !cur ? pickedPhrase : (cur.includes(pickedPhrase) ? cur : `${cur}，${pickedPhrase}`);
+            input.value = nextVal;
+            autoResizeTextarea(input);
+            item.description = nextVal;
             parent.postMessage({
-              pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: input.value }
+              pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: nextVal }
             }, '*');
-          }
+          });
         };
-        input.onkeydown = (e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            input.blur();
-          }
-        };
-        setTimeout(() => autoResizeTextarea(input), 0);
 
         const sub = document.createElement('div');
         sub.className = 'ios-sub-info';
@@ -4296,42 +4596,81 @@
           ? '<span style="color:var(--ios-green); font-weight:500;">已验收</span>'
           : item.devCompleted
           ? '<span style="color:#5856D6; font-weight:600;">前端已改 · 待验收</span>'
+          : item.rejectReason
+          ? '<span style="color:#FF3B30; font-weight:600;">已退回重改</span>'
           : '<span style="color:var(--ios-orange); font-weight:500;">待改</span>';
         sub.innerHTML = `<span>${escapeHtml(item.moduleName || item.pageName || '')} · ${escapeHtml(item.targetNodeName)}</span><span>${statusText}</span><span class="ios-time-suffix">${escapeHtml(formatUiShortTime(item.timestamp))}</span>`;
 
-        main.appendChild(input);
+        main.appendChild(descPreview);
         main.appendChild(sub);
 
-        attachPhraseSuggestBar(main, input, (pickedPhrase) => {
-          const cur = input.value.trim();
-          const nextVal = !cur ? pickedPhrase : (cur.includes(pickedPhrase) ? cur : `${cur}，${pickedPhrase}`);
-          input.value = nextVal;
-          autoResizeTextarea(input);
-          item.description = nextVal;
-          parent.postMessage({
-            pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: nextVal }
-          }, '*');
-        });
+        if (!item.completed && item.devQuestion) {
+          const qBadge = document.createElement('div');
+          qBadge.className = 'ios-dev-question-pill';
+          qBadge.textContent = `前端提问：${item.devQuestion}`;
+          main.appendChild(qBadge);
+        }
+
+        // 若当前行正在输入退回原因，直接在此行下方展开 1 行输入框
+        if (!item.completed && activeRejectRowId === item.id) {
+          const rejectBox = document.createElement('div');
+          rejectBox.className = 'ios-reject-inline-box';
+          const rInp = document.createElement('input');
+          rInp.type = 'text';
+          rInp.className = 'ios-reject-inline-input';
+          rInp.placeholder = '输入退回原因（可留空直接退回），回车发送';
+          rInp.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+              const reason = rInp.value.trim();
+              activeRejectRowId = '';
+              item.devCompleted = false;
+              item.rejectReason = reason || '未通过验收，请对照画布重改';
+              updateUI();
+              parent.postMessage({
+                pluginMessage: { type: 'REJECT_DEV_VERIFY_ITEM', itemId: item.id, reason }
+              }, '*');
+            } else if (e.key === 'Escape') {
+              activeRejectRowId = '';
+              renderMainContent();
+            }
+          };
+          const rBtn = document.createElement('button');
+          rBtn.type = 'button';
+          rBtn.className = 'ios-inline-tag-btn';
+          rBtn.style.background = '#FF9500';
+          rBtn.style.color = '#FFFFFF';
+          rBtn.textContent = '退回';
+          rBtn.onclick = () => {
+            const reason = rInp.value.trim();
+            activeRejectRowId = '';
+            item.devCompleted = false;
+            item.rejectReason = reason || '未通过验收，请对照画布重改';
+            updateUI();
+            parent.postMessage({
+              pluginMessage: { type: 'REJECT_DEV_VERIFY_ITEM', itemId: item.id, reason }
+            }, '*');
+          };
+          rejectBox.appendChild(rInp);
+          rejectBox.appendChild(rBtn);
+          main.appendChild(rejectBox);
+          setTimeout(() => rInp.focus(), 30);
+        }
 
         const tail = document.createElement('div');
         tail.className = 'ios-row-tail';
 
-        // 若处于「待验收」状态，提供一键「退回」按钮，打回给前端重改
+        // 仅在「待验收」状态展示紧凑行尾退回小图标，点击在行下展开 1 行原因输入
         if (!item.completed && item.devCompleted) {
           const btnReject = document.createElement('button');
           btnReject.type = 'button';
-          btnReject.className = 'ios-inline-tag-btn';
-          btnReject.style.background = 'rgba(255, 149, 0, 0.14)';
+          btnReject.className = 'ios-row-tail-btn';
           btnReject.style.color = '#FF9500';
-          btnReject.setAttribute('data-tip', '验收未通过，退回「待改」让前端重新修改');
-          btnReject.textContent = '退回';
+          btnReject.setAttribute('data-tip', '验收未通过，填写原因并退回重改');
+          btnReject.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>`;
           btnReject.onclick = (e) => {
             e.stopPropagation();
-            item.devCompleted = false;
-            updateUI();
-            parent.postMessage({
-              pluginMessage: { type: 'REJECT_DEV_VERIFY_ITEM', itemId: item.id }
-            }, '*');
+            activeRejectRowId = (activeRejectRowId === item.id) ? '' : item.id;
+            renderMainContent();
           };
           tail.appendChild(btnReject);
         }
@@ -4384,7 +4723,7 @@
         desc.style.fontSize = '13px';
         desc.style.fontWeight = '500';
         desc.style.whiteSpace = 'pre-line';
-        desc.textContent = item.description;
+        desc.innerHTML = renderHighlightedDescHtml(item.description);
 
         const sub = document.createElement('div');
         sub.className = 'ios-sub-info';

@@ -2698,7 +2698,8 @@ export function mergeDiffsIntoPendingItems(
     if (diff.componentLinkKey && diff.componentLinkKey.startsWith('COMP:')) {
       groupKey = `COMP_LINK:::${diff.componentLinkKey}:::${diff.category}:::${diff.unifiedDescription}`;
     } else {
-      groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.moduleId}:::${diff.category}:::${diff.unifiedDescription}`;
+      // 同模块下不同元素各自保留独立待打标项，避免将「用户名」与「正文」等不同图层误合并成同一个标
+      groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.nodeId}:::${diff.category}:::${diff.unifiedDescription}`;
     }
 
     let group = groupedMap.get(groupKey);

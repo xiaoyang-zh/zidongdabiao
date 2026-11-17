@@ -20,7 +20,7 @@
   };
   var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 
-  // 2.0.0(协同版)/设计师端/src/core.ts
+  // src/core.ts
   var BASELINE_PLUGIN_DATA_KEY = "ios27_screen_baseline_v120";
   var LEGACY_BASELINE_KEYS = [
     "ios27_screen_baseline_v120",
@@ -35,6 +35,9 @@
   var FILTER_RULES_PLUGIN_DATA_KEY = "ios27_filter_rules_v120";
   var USER_PHRASE_MEMORY_KEY = "ios27_user_phrase_memory_v120";
   var SYNC_CHANNEL_PLUGIN_DATA_KEY = "ios27_collab_sync_channel_v200";
+  var SHARED_COLLAB_NAMESPACE = "zidongdabiao_collab";
+  var SHARED_COLLAB_FEED_KEY = "collab_feed_v200";
+  var SHARED_COLLAB_CHANNEL_KEY = "collab_channel_v200";
   var DEFAULT_USER_PHRASE_MEMORY = {
     prefixReplacements: {},
     recentManualPhrases: [
@@ -1494,7 +1497,7 @@
       if (diff.componentLinkKey && diff.componentLinkKey.startsWith("COMP:")) {
         groupKey = `COMP_LINK:::${diff.componentLinkKey}:::${diff.category}:::${diff.unifiedDescription}`;
       } else {
-        groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.moduleId}:::${diff.category}:::${diff.unifiedDescription}`;
+        groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.nodeId}:::${diff.category}:::${diff.unifiedDescription}`;
       }
       let group = groupedMap.get(groupKey);
       if (!group) {
@@ -1817,42 +1820,67 @@
   }
   function applyFrontendSyncPayloadToState(state, payload, nowMs = Date.now()) {
     if (!payload || !Array.isArray(payload.devDoneIds)) {
-      return { updatedCount: 0, revertedCount: 0 };
+      return { updatedCount: 0, revertedCount: 0, questionCount: 0, statusChangedItemIds: [] };
     }
     const doneSet = new Set(payload.devDoneIds.map((id) => String(id || "").trim()).filter(Boolean));
     const activeSet = new Set(
       Array.isArray(payload.activeIds) ? payload.activeIds.map((id) => String(id || "").trim()).filter(Boolean) : []
     );
+    const questionsMap = payload.devQuestions && typeof payload.devQuestions === "object" ? payload.devQuestions : {};
     let updatedCount = 0;
     let revertedCount = 0;
+    let questionCount = 0;
+    const statusChangedItemIds = [];
     for (const item of state.followUpItems) {
       if (!item || item.completed) continue;
+      const logItem = state.logItems.find((l) => l.id === item.id);
       if (doneSet.has(item.id)) {
         if (!item.devCompleted) {
           item.devCompleted = true;
           item.devCompletedAt = payload.sentAt || nowMs;
+          item.rejectReason = void 0;
+          item.rejectedAt = void 0;
           updatedCount++;
+          statusChangedItemIds.push(item.id);
         }
-        const logItem = state.logItems.find((l) => l.id === item.id);
         if (logItem) {
           logItem.devCompleted = true;
           logItem.devCompletedAt = item.devCompletedAt;
+          logItem.rejectReason = void 0;
+          logItem.rejectedAt = void 0;
         }
       } else if (activeSet.has(item.id) && item.devCompleted) {
-        item.devCompleted = false;
-        item.devCompletedAt = void 0;
-        revertedCount++;
-        const logItem = state.logItems.find((l) => l.id === item.id);
+        if (!item.rejectedAt || payload.sentAt && payload.sentAt > item.rejectedAt) {
+          item.devCompleted = false;
+          item.devCompletedAt = void 0;
+          revertedCount++;
+          statusChangedItemIds.push(item.id);
+          if (logItem) {
+            logItem.devCompleted = false;
+            logItem.devCompletedAt = void 0;
+          }
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(questionsMap, item.id)) {
+        const nextQ = String(questionsMap[item.id] || "").trim();
+        if (nextQ && item.devQuestion !== nextQ) {
+          item.devQuestion = nextQ;
+          item.devQuestionAt = payload.sentAt || nowMs;
+          questionCount++;
+        } else if (!nextQ && item.devQuestion) {
+          item.devQuestion = void 0;
+          item.devQuestionAt = void 0;
+        }
         if (logItem) {
-          logItem.devCompleted = false;
-          logItem.devCompletedAt = void 0;
+          logItem.devQuestion = item.devQuestion;
+          logItem.devQuestionAt = item.devQuestionAt;
         }
       }
     }
-    return { updatedCount, revertedCount };
+    return { updatedCount, revertedCount, questionCount, statusChangedItemIds };
   }
 
-  // 2.0.0(协同版)/设计师端/src/code.ts
+  // src/code.ts
   var FULL_WIDTH = 440;
   var FULL_HEIGHT = 560;
   var MINI_WIDTH = 86;
@@ -2018,8 +2046,16 @@
   }
   function ensureSyncChannelId() {
     try {
+      const existingShared = (figma.root.getSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY) || "").trim();
+      if (existingShared && existingShared.length >= 8) {
+        return existingShared;
+      }
       const existing = (figma.root.getPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY) || "").trim();
       if (existing && existing.length >= 8) {
+        try {
+          figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY, existing);
+        } catch (_e) {
+        }
         return existing;
       }
     } catch (_e) {
@@ -2035,6 +2071,7 @@
     const channelId = `qxj_dabiao_v2_${deterministicHex}`;
     try {
       figma.root.setPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY, channelId);
+      figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY, channelId);
     } catch (_e) {
     }
     return channelId;
@@ -2143,6 +2180,40 @@
       ignoredSignatures: Array.from(ignoredSigSet).slice(-2e3)
     };
   }
+  function writeSharedCollabFeed(state) {
+    try {
+      const feedJson = JSON.stringify({
+        updatedAt: Date.now(),
+        followUpItems: state.followUpItems || [],
+        logItems: state.logItems || []
+      });
+      const CHUNK_SIZE = 24e3;
+      if (feedJson.length <= CHUNK_SIZE) {
+        figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_FEED_KEY, feedJson);
+        figma.root.setSharedPluginData(
+          SHARED_COLLAB_NAMESPACE,
+          `${SHARED_COLLAB_FEED_KEY}_chunks`,
+          ""
+        );
+      } else {
+        const totalChunks = Math.ceil(feedJson.length / CHUNK_SIZE);
+        figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_FEED_KEY, "");
+        figma.root.setSharedPluginData(
+          SHARED_COLLAB_NAMESPACE,
+          `${SHARED_COLLAB_FEED_KEY}_chunks`,
+          String(totalChunks)
+        );
+        for (let i = 0; i < totalChunks; i++) {
+          figma.root.setSharedPluginData(
+            SHARED_COLLAB_NAMESPACE,
+            `${SHARED_COLLAB_FEED_KEY}_${i}`,
+            feedJson.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+          );
+        }
+      }
+    } catch (_err) {
+    }
+  }
   function saveGlobalTagState(state) {
     try {
       const json = JSON.stringify(state);
@@ -2163,6 +2234,7 @@
       }
     } catch (_err) {
     }
+    writeSharedCollabFeed(state);
   }
   function loadScreenBaseline(screenNode) {
     for (const key of LEGACY_BASELINE_KEYS) {
@@ -2277,43 +2349,115 @@
     }
   }
   var TARGET_ANNOTATION_CATEGORY_LABEL = "\u5F00\u53D1_\u5F85\u4FEE\u6539";
+  var VERIFY_ANNOTATION_CATEGORY_LABEL = "\u524D\u7AEF\u5DF2\u6539_\u5F85\u9A8C\u6536";
   var cachedDevModifyCategoryId;
-  async function resolveDevModifyCategoryId() {
+  var cachedVerifyCategoryId;
+  var pluginUndoStack = [];
+  async function captureCanvasAnnotations(nodeIds) {
+    const res = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const nid of nodeIds) {
+      if (!nid || seen.has(nid)) continue;
+      seen.add(nid);
+      try {
+        const node = await figma.getNodeByIdAsync(nid);
+        if (!node || node.removed) continue;
+        let target = node;
+        while (target && target.type !== "PAGE" && target.type !== "DOCUMENT") {
+          if ("annotations" in target) break;
+          target = target.parent;
+        }
+        if (!target || !("annotations" in target)) continue;
+        const rawAnns = Array.isArray(target.annotations) ? target.annotations.map((a) => ({
+          label: a.label,
+          labelMarkdown: a.labelMarkdown,
+          categoryId: a.categoryId,
+          properties: Array.isArray(a.properties) ? a.properties.map((p) => ({ type: p.type })) : void 0
+        })) : [];
+        res.push({
+          nodeId: target.id,
+          hadAnnotation: rawAnns.length > 0,
+          prevAnnotations: rawAnns
+        });
+      } catch (_e) {
+      }
+    }
+    return res;
+  }
+  function pushPluginUndoRecord(description, prevState, canvasSnapshots) {
+    const undoId = `UNDO_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    pluginUndoStack.push({
+      undoId,
+      description,
+      prevStateJson: JSON.stringify(prevState),
+      canvasSnapshots
+    });
+    if (pluginUndoStack.length > 15) {
+      pluginUndoStack.shift();
+    }
+    return { undoId, message: description };
+  }
+  function buildDesignerSyncPayload(state, channelId) {
+    return {
+      v: 2,
+      role: "designer",
+      channelId,
+      sentAt: Date.now(),
+      items: (state.followUpItems || []).map((i) => ({
+        id: i.id,
+        completed: Boolean(i.completed),
+        devCompleted: Boolean(i.devCompleted),
+        rejectReason: i.rejectReason,
+        rejectedAt: i.rejectedAt
+      })),
+      followUpItems: state.followUpItems || [],
+      logItems: (state.logItems || []).slice(0, 200)
+    };
+  }
+  async function resolveAnnotationCategoryIdByStage(stage = "todo") {
+    const targetLabel = stage === "verify" ? VERIFY_ANNOTATION_CATEGORY_LABEL : TARGET_ANNOTATION_CATEGORY_LABEL;
+    const cached = stage === "verify" ? cachedVerifyCategoryId : cachedDevModifyCategoryId;
+    if (cached) return cached;
     try {
       const annsApi = figma.annotations;
       if (!annsApi || typeof annsApi.getAnnotationCategoriesAsync !== "function") {
-        return cachedDevModifyCategoryId;
+        return cached;
       }
       const categories = await annsApi.getAnnotationCategoriesAsync();
       if (Array.isArray(categories)) {
         const exact = categories.find(
-          (c) => c && typeof c.label === "string" && c.label.trim() === TARGET_ANNOTATION_CATEGORY_LABEL
+          (c) => c && typeof c.label === "string" && c.label.trim() === targetLabel
         );
         if (exact && exact.id) {
-          cachedDevModifyCategoryId = exact.id;
+          if (stage === "verify") cachedVerifyCategoryId = exact.id;
+          else cachedDevModifyCategoryId = exact.id;
           return exact.id;
         }
-        const fuzzy = categories.find(
-          (c) => c && typeof c.label === "string" && c.label.includes("\u5F00\u53D1") && c.label.includes("\u5F85\u4FEE\u6539")
-        );
+        const fuzzy = categories.find((c) => {
+          if (!c || typeof c.label !== "string") return false;
+          if (stage === "verify") return c.label.includes("\u5F85\u9A8C\u6536");
+          return c.label.includes("\u5F00\u53D1") && c.label.includes("\u5F85\u4FEE\u6539");
+        });
         if (fuzzy && fuzzy.id) {
-          cachedDevModifyCategoryId = fuzzy.id;
+          if (stage === "verify") cachedVerifyCategoryId = fuzzy.id;
+          else cachedDevModifyCategoryId = fuzzy.id;
           return fuzzy.id;
         }
       }
       if (typeof annsApi.addAnnotationCategoryAsync === "function") {
         const created = await annsApi.addAnnotationCategoryAsync({
-          label: TARGET_ANNOTATION_CATEGORY_LABEL,
-          color: "red"
+          label: targetLabel,
+          color: stage === "verify" ? "violet" : "red"
         });
         if (created && created.id) {
-          cachedDevModifyCategoryId = created.id;
+          if (stage === "verify") cachedVerifyCategoryId = created.id;
+          else cachedDevModifyCategoryId = created.id;
           return created.id;
         }
       }
     } catch (_err) {
     }
-    return cachedDevModifyCategoryId;
+    return stage === "verify" ? cachedVerifyCategoryId : cachedDevModifyCategoryId;
   }
   function filterSupportedPropertiesForNode(target, propTypes) {
     if (!target || !Array.isArray(propTypes) || propTypes.length === 0) return [];
@@ -2340,7 +2484,7 @@
     }
     return result;
   }
-  async function setNodeAnnotationSafe(nodeId, labelText, explicitPropertyTypes, categoryHint) {
+  async function setNodeAnnotationSafe(nodeId, labelText, explicitPropertyTypes, categoryHint, annotationStage = "todo") {
     const node = await figma.getNodeByIdAsync(nodeId);
     if (!node || node.removed) return false;
     let target = node;
@@ -2358,7 +2502,7 @@
         target.annotations = [];
         return true;
       }
-      const categoryId = await resolveDevModifyCategoryId();
+      const categoryId = await resolveAnnotationCategoryIdByStage(annotationStage);
       const mergedProps = /* @__PURE__ */ new Set();
       try {
         const existingAnns = target.annotations;
@@ -2598,6 +2742,7 @@
       filterRules,
       phraseMemory,
       syncChannelId,
+      designerSyncPayload: buildDesignerSyncPayload(state, syncChannelId),
       selectionSummary: getSelectionSummaryForMini()
     });
     setTimeout(async () => {
@@ -2913,10 +3058,12 @@
       return;
     }
     const state = loadGlobalTagState();
+    const prevStateSnapshot = JSON.parse(JSON.stringify(state));
     await syncFollowUpWithCanvasAnnotations(state);
     const nowMs = Date.now();
     const nowFormatted = formatTimestampToMinute(nowMs);
     const targetGroups = /* @__PURE__ */ new Map();
+    const affectedNodeIds = [];
     for (const item of itemsToSubmit) {
       let groupTargetId;
       if (forceModuleSummary) {
@@ -2925,6 +3072,7 @@
         const itemProps = resolveAnnotationPropertiesForTag([item]);
         groupTargetId = itemProps.length > 0 ? item.targetNodeId : item.moduleId || item.targetNodeId;
       }
+      affectedNodeIds.push(groupTargetId, item.targetNodeId);
       const gKey = `${item.screenId}:::${groupTargetId}`;
       let list = targetGroups.get(gKey);
       if (!list) {
@@ -2933,6 +3081,7 @@
       }
       list.push(item);
     }
+    const canvasSnapshots = await captureCanvasAnnotations(affectedNodeIds);
     for (const itemsInGroup of targetGroups.values()) {
       const first = itemsInGroup[0];
       const allSameTargetNode = !forceModuleSummary && itemsInGroup.every((i) => i.targetNodeId === first.targetNodeId);
@@ -3046,11 +3195,15 @@
     } catch (_ignore) {
     }
     const doneToast = `\u5DF2\u6253\u6807 ${itemsToSubmit.length} \u5904\u6539\u52A8`;
+    const undoAction = pushPluginUndoRecord(doneToast, prevStateSnapshot, canvasSnapshots);
+    const channelId = ensureSyncChannelId();
     figma.notify(doneToast);
     figma.ui.postMessage({
       type: "TAG_SUBMIT_SUCCESS",
       state,
-      toastMessage: doneToast
+      toastMessage: doneToast,
+      undoAction,
+      designerSyncPayload: buildDesignerSyncPayload(state, channelId)
     });
     await mergePendingItemsIntoBaseline(itemsToSubmit);
   }
@@ -3357,6 +3510,7 @@
     }
     if (msg.type === "IGNORE_PENDING_ITEM") {
       const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
       const idx = state.pendingItems.findIndex((i) => i.id === msg.itemId);
       if (idx !== -1) {
         const [ignoredItem] = state.pendingItems.splice(idx, 1);
@@ -3364,7 +3518,9 @@
         sigs.add(getItemIgnoreSignature(ignoredItem));
         state.ignoredSignatures = Array.from(sigs).slice(-2e3);
         saveGlobalTagState(state);
-        figma.ui.postMessage({ type: "STATE_UPDATED", state });
+        const undoMsg = "\u5DF2\u79FB\u9664\u6B64\u6761\u6539\u52A8";
+        const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
+        figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage: undoMsg, undoAction });
         figma.notify("\u5DF2\u79FB\u9664\u6B64\u6761\u6539\u52A8\uFF08\u540E\u7EED\u518D\u6539\u4ECD\u4F1A\u63D0\u9192\uFF09");
         await mergePendingItemsIntoBaseline([ignoredItem]);
       }
@@ -3374,6 +3530,7 @@
       const itemIds = Array.isArray(msg.itemIds) ? msg.itemIds : [];
       const idSet = new Set(itemIds);
       const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
       const toIgnore = state.pendingItems.filter((i) => idSet.has(i.id));
       if (toIgnore.length > 0) {
         state.pendingItems = state.pendingItems.filter((i) => !idSet.has(i.id));
@@ -3383,7 +3540,9 @@
         }
         state.ignoredSignatures = Array.from(sigs).slice(-2e3);
         saveGlobalTagState(state);
-        figma.ui.postMessage({ type: "STATE_UPDATED", state });
+        const undoMsg = `\u5DF2\u79FB\u9664 ${toIgnore.length} \u5904\u6539\u52A8`;
+        const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
+        figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage: undoMsg, undoAction });
         figma.notify(`\u5DF2\u79FB\u9664\u8FD9 ${toIgnore.length} \u5904\u6539\u52A8\uFF08\u540E\u7EED\u518D\u6539\u4ECD\u4F1A\u63D0\u9192\uFF09`);
         await mergePendingItemsIntoBaseline(toIgnore);
       }
@@ -3391,6 +3550,7 @@
     }
     if (msg.type === "CLEAR_PENDING_ITEMS") {
       const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
       const toClear = [...state.pendingItems];
       const count = toClear.length;
       if (count > 0) {
@@ -3401,7 +3561,9 @@
         }
         state.ignoredSignatures = Array.from(sigs).slice(-2e3);
         saveGlobalTagState(state);
-        figma.ui.postMessage({ type: "STATE_UPDATED", state });
+        const undoMsg = `\u5DF2\u6E05\u7A7A ${count} \u5904\u6539\u52A8`;
+        const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
+        figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage: undoMsg, undoAction });
         figma.notify(`\u5DF2\u6E05\u7A7A ${count} \u5904\u6539\u52A8\uFF0C\u540E\u7EED\u4ECE\u5F53\u524D\u753B\u9762\u91CD\u65B0\u7B97\u8D77`);
         await mergePendingItemsIntoBaseline(toClear, true);
       }
@@ -3736,11 +3898,15 @@
         }
         saveGlobalTagState(state);
         saveUserPhraseMemory(phraseMemory);
-        figma.notify(`\u5DF2\u5C06 ${annotatedNodes.length} \u6761\u5907\u6CE8\u6536\u5165\u300C\u8DDF\u8FDB\u300D\u5217\u8868`);
+        const channelId = ensureSyncChannelId();
+        const manualToast = `\u5DF2\u5C06 ${annotatedNodes.length} \u6761\u5907\u6CE8\u6536\u5165\u300C\u8DDF\u8FDB\u300D\u5217\u8868`;
+        figma.notify(manualToast);
         figma.ui.postMessage({
           type: "MANUAL_TAG_SUCCESS",
           state,
-          phraseMemory
+          phraseMemory,
+          toastMessage: manualToast,
+          designerSyncPayload: buildDesignerSyncPayload(state, channelId)
         });
       } catch (_err) {
         figma.notify("\u624B\u52A8\u6253\u6807\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5");
@@ -3772,13 +3938,18 @@
     }
     if (msg.type === "TOGGLE_FOLLOWUP_COMPLETED") {
       const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
       const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
       if (!followItem) return;
+      const canvasSnapshots = await captureCanvasAnnotations([followItem.targetNodeId]);
       const nextCompleted = Boolean(msg.completed);
       const nowMs = Date.now();
       followItem.completed = nextCompleted;
       followItem.completedAt = nextCompleted ? nowMs : void 0;
-      if (!nextCompleted) {
+      if (nextCompleted) {
+        followItem.rejectReason = void 0;
+        followItem.rejectedAt = void 0;
+      } else {
         followItem.devCompleted = false;
         followItem.devCompletedAt = void 0;
       }
@@ -3786,42 +3957,145 @@
       if (logItem) {
         logItem.completed = nextCompleted;
         logItem.completedAt = nextCompleted ? nowMs : void 0;
-        if (!nextCompleted) {
+        if (nextCompleted) {
+          logItem.rejectReason = void 0;
+          logItem.rejectedAt = void 0;
+        } else {
           logItem.devCompleted = false;
           logItem.devCompletedAt = void 0;
         }
       }
       if (nextCompleted) {
         await setNodeAnnotationSafe(followItem.targetNodeId, null);
-        figma.notify("\u9A8C\u6536\u901A\u8FC7\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u81EA\u52A8\u79FB\u9664");
       } else {
         const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
-        await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel);
-        figma.notify("\u5DF2\u6062\u590D\u4E3A\u5F85\u6539\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u91CD\u65B0\u6302\u56DE");
+        await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel, void 0, void 0, "todo");
       }
       saveGlobalTagState(state);
-      figma.ui.postMessage({ type: "STATE_UPDATED", state });
+      const toastMessage = nextCompleted ? "\u9A8C\u6536\u901A\u8FC7\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u79FB\u9664" : "\u5DF2\u6062\u590D\u4E3A\u5F85\u6539\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u6302\u56DE";
+      const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+      const channelId = ensureSyncChannelId();
+      figma.notify(toastMessage);
+      figma.ui.postMessage({
+        type: "STATE_UPDATED",
+        state,
+        toastMessage,
+        undoAction,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId)
+      });
+      return;
+    }
+    if (msg.type === "BATCH_COMPLETE_FOLLOWUP") {
+      const itemIds = Array.isArray(msg.itemIds) ? msg.itemIds : [];
+      const idSet = new Set(itemIds);
+      const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
+      const targets = state.followUpItems.filter((i) => !i.completed && idSet.has(i.id));
+      if (targets.length === 0) return;
+      const canvasSnapshots = await captureCanvasAnnotations(targets.map((t) => t.targetNodeId));
+      const nowMs = Date.now();
+      for (const item of targets) {
+        item.completed = true;
+        item.completedAt = nowMs;
+        item.rejectReason = void 0;
+        item.rejectedAt = void 0;
+        const logItem = state.logItems.find((l) => l.id === item.id);
+        if (logItem) {
+          logItem.completed = true;
+          logItem.completedAt = nowMs;
+          logItem.rejectReason = void 0;
+          logItem.rejectedAt = void 0;
+        }
+        await setNodeAnnotationSafe(item.targetNodeId, null);
+      }
+      saveGlobalTagState(state);
+      const toastMessage = `\u5DF2\u5168\u90E8\u9A8C\u6536\u901A\u8FC7 ${targets.length} \u9879`;
+      const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+      const channelId = ensureSyncChannelId();
+      figma.notify(toastMessage);
+      figma.ui.postMessage({
+        type: "STATE_UPDATED",
+        state,
+        toastMessage,
+        undoAction,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId)
+      });
       return;
     }
     if (msg.type === "REJECT_DEV_VERIFY_ITEM") {
       const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
       const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
       if (!followItem) return;
+      const canvasSnapshots = await captureCanvasAnnotations([followItem.targetNodeId]);
+      const reason = String(msg.reason || "").trim();
+      const nowMs = Date.now();
       followItem.devCompleted = false;
       followItem.devCompletedAt = void 0;
       followItem.completed = false;
       followItem.completedAt = void 0;
+      followItem.rejectReason = reason || "\u672A\u901A\u8FC7\u9A8C\u6536\uFF0C\u8BF7\u5BF9\u7167\u753B\u5E03\u91CD\u6539";
+      followItem.rejectedAt = nowMs;
       const logItem = state.logItems.find((l) => l.id === msg.itemId);
       if (logItem) {
         logItem.devCompleted = false;
         logItem.devCompletedAt = void 0;
         logItem.completed = false;
         logItem.completedAt = void 0;
+        logItem.rejectReason = followItem.rejectReason;
+        logItem.rejectedAt = nowMs;
       }
+      const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
+      await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel, void 0, void 0, "todo");
       saveGlobalTagState(state);
-      const toastMessage = "\u5DF2\u9000\u56DE\u300C\u5F85\u6539\u300D\uFF0C\u524D\u7AEF\u5237\u65B0\u5373\u53EF\u91CD\u65B0\u5904\u7406";
+      const toastMessage = reason ? `\u5DF2\u9000\u56DE\u91CD\u6539\uFF08${reason}\uFF09` : "\u5DF2\u9000\u56DE\u300C\u5F85\u6539\u300D";
+      const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+      const channelId = ensureSyncChannelId();
       figma.notify(toastMessage);
-      figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage });
+      figma.ui.postMessage({
+        type: "STATE_UPDATED",
+        state,
+        toastMessage,
+        undoAction,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId)
+      });
+      return;
+    }
+    if (msg.type === "UNDO_ACTION") {
+      const undoId = String(msg.undoId || "");
+      const idx = undoId ? pluginUndoStack.findIndex((u) => u.undoId === undoId) : pluginUndoStack.length - 1;
+      if (idx === -1) {
+        figma.ui.postMessage({ type: "TOAST_HINT", message: "\u8BE5\u64CD\u4F5C\u5DF2\u8FC7\u671F\u6216\u5DF2\u64A4\u56DE" });
+        return;
+      }
+      const [rec] = pluginUndoStack.splice(idx, 1);
+      try {
+        const prevState = JSON.parse(rec.prevStateJson);
+        saveGlobalTagState(prevState);
+        for (const snap of rec.canvasSnapshots || []) {
+          try {
+            const node = await figma.getNodeByIdAsync(snap.nodeId);
+            if (!node || node.removed || !("annotations" in node)) continue;
+            if (!snap.hadAnnotation) {
+              node.annotations = [];
+            } else {
+              node.annotations = snap.prevAnnotations;
+            }
+          } catch (_err) {
+          }
+        }
+        const channelId = ensureSyncChannelId();
+        const toastMessage = "\u5DF2\u64A4\u56DE\u4E0A\u4E00\u6B65\u64CD\u4F5C";
+        figma.notify(toastMessage);
+        figma.ui.postMessage({
+          type: "STATE_UPDATED",
+          state: prevState,
+          toastMessage,
+          designerSyncPayload: buildDesignerSyncPayload(prevState, channelId)
+        });
+      } catch (_err) {
+        figma.ui.postMessage({ type: "TOAST_HINT", message: "\u64A4\u56DE\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u68C0\u67E5" });
+      }
       return;
     }
     if (msg.type === "APPLY_FRONTEND_SYNC_PAYLOAD") {
@@ -3834,26 +4108,33 @@
         return;
       }
       const state = loadGlobalTagState();
-      const { updatedCount, revertedCount } = applyFrontendSyncPayloadToState(
-        state,
-        payload,
-        Date.now()
-      );
+      const { updatedCount, revertedCount, questionCount, statusChangedItemIds } = applyFrontendSyncPayloadToState(state, payload, Date.now());
+      for (const cid of statusChangedItemIds) {
+        const fItem = state.followUpItems.find((i) => i.id === cid);
+        if (!fItem || fItem.completed) continue;
+        const stage = fItem.devCompleted ? "verify" : "todo";
+        const labelText = formatAnnotationLabel(fItem.timestamp, fItem.description);
+        await setNodeAnnotationSafe(fItem.targetNodeId, labelText, void 0, void 0, stage);
+      }
       saveGlobalTagState(state);
       let toastMessage = "";
-      if (updatedCount > 0) {
-        toastMessage = `\u5DF2\u540C\u6B65\u524D\u7AEF\u8FDB\u5EA6\uFF1A\u65B0\u589E ${updatedCount} \u9879\u8FDB\u5165\u300C\u5F85\u9A8C\u6536\u300D`;
-      } else if (revertedCount > 0) {
-        toastMessage = `\u5DF2\u540C\u6B65\u524D\u7AEF\u8FDB\u5EA6\uFF1A${revertedCount} \u9879\u6062\u590D\u4E3A\u300C\u5F85\u6539\u300D`;
+      const parts = [];
+      if (updatedCount > 0) parts.push(`${updatedCount} \u9879\u8FDB\u5165\u300C\u5F85\u9A8C\u6536\u300D`);
+      if (revertedCount > 0) parts.push(`${revertedCount} \u9879\u6062\u590D\u300C\u5F85\u6539\u300D`);
+      if (questionCount > 0) parts.push(`${questionCount} \u6761\u524D\u7AEF\u63D0\u95EE`);
+      if (parts.length > 0) {
+        toastMessage = `\u5DF2\u540C\u6B65\uFF1A${parts.join("\uFF0C")}`;
       } else {
         const totalVerify = state.followUpItems.filter((i) => !i.completed && i.devCompleted).length;
-        toastMessage = totalVerify > 0 ? `\u5DF2\u662F\u6700\u65B0\u8FDB\u5EA6\uFF08\u5F53\u524D\u5171 ${totalVerify} \u9879\u5F85\u9A8C\u6536\uFF09` : "\u524D\u7AEF\u6682\u65E0\u65B0\u52FE\u9009\u7684\u5DF2\u6539\u9879";
+        toastMessage = msg.silent ? "" : totalVerify > 0 ? `\u5DF2\u662F\u6700\u65B0\u8FDB\u5EA6\uFF08\u5F53\u524D\u5171 ${totalVerify} \u9879\u5F85\u9A8C\u6536\uFF09` : "\u524D\u7AEF\u6682\u65E0\u65B0\u66F4\u65B0";
       }
-      figma.notify(toastMessage);
+      if (toastMessage) figma.notify(toastMessage);
       figma.ui.postMessage({
         type: "FRONTEND_SYNC_APPLIED",
         state,
         updatedCount,
+        questionCount,
+        silent: Boolean(msg.silent),
         toastMessage
       });
       return;

@@ -25,13 +25,36 @@ export const LEGACY_PAGE_STATE_KEYS = [
 export const FILTER_RULES_PLUGIN_DATA_KEY = 'ios27_filter_rules_v120';
 export const USER_PHRASE_MEMORY_KEY = 'ios27_user_phrase_memory_v120';
 export const SYNC_CHANNEL_PLUGIN_DATA_KEY = 'ios27_collab_sync_channel_v200';
+export const SHARED_COLLAB_NAMESPACE = 'zidongdabiao_collab';
+export const SHARED_COLLAB_FEED_KEY = 'collab_feed_v200';
+export const SHARED_COLLAB_CHANNEL_KEY = 'collab_channel_v200';
 
 export interface FrontendSyncPayload {
   v: 2;
+  role?: 'dev';
   channelId: string;
   sentAt: number;
   devDoneIds: string[];
   activeIds?: string[];
+  devQuestions?: Record<string, string>;
+}
+
+export interface DesignerSyncItemStatus {
+  id: string;
+  completed: boolean;
+  devCompleted?: boolean;
+  rejectReason?: string;
+  rejectedAt?: number;
+}
+
+export interface DesignerSyncPayload {
+  v: 2;
+  role: 'designer';
+  channelId: string;
+  sentAt: number;
+  items: DesignerSyncItemStatus[];
+  followUpItems?: FollowUpItem[];
+  logItems?: LogItem[];
 }
 
 export interface UserPhraseMemory {
@@ -262,6 +285,12 @@ export interface FollowUpItem {
   /** 前端开发是否已标记改完（true 时在设计师端进入「待验收」档位，待设计师最终核对打勾） */
   devCompleted?: boolean;
   devCompletedAt?: number;
+  /** 前端开发的疑问留言 */
+  devQuestion?: string;
+  devQuestionAt?: number;
+  /** 设计师退回重改原因 */
+  rejectReason?: string;
+  rejectedAt?: number;
 }
 
 export interface LogItem {
@@ -281,6 +310,10 @@ export interface LogItem {
   completedAt?: number;
   devCompleted?: boolean;
   devCompletedAt?: number;
+  devQuestion?: string;
+  devQuestionAt?: number;
+  rejectReason?: string;
+  rejectedAt?: number;
 }
 
 export interface PageTagState {
@@ -2712,7 +2745,8 @@ export function mergeDiffsIntoPendingItems(
     if (diff.componentLinkKey && diff.componentLinkKey.startsWith('COMP:')) {
       groupKey = `COMP_LINK:::${diff.componentLinkKey}:::${diff.category}:::${diff.unifiedDescription}`;
     } else {
-      groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.moduleId}:::${diff.category}:::${diff.unifiedDescription}`;
+      // 同模块下不同元素各自保留独立待打标项，避免将「用户名」与「正文」等不同图层误合并成同一个标
+      groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.nodeId}:::${diff.category}:::${diff.unifiedDescription}`;
     }
 
     let group = groupedMap.get(groupKey);
@@ -3172,9 +3206,10 @@ export function applyUserLearnedStyleToText(
 }
 
 /**
- * 2.0.0 双端协同：将前端开发勾选的「已改完」进度应用到跟进与日志列表
+ * 2.0.0 双端协同：将前端开发勾选的「已改完」进度与「有疑问」留言应用到跟进与日志列表
  * - 前端标记已改完的未结项条目自动进入「待验收」(devCompleted = true, completed = false)
  * - 前端取消勾选的条目恢复为「待改」(devCompleted = false)
+ * - 同步应用前端提交的疑问留言，返回变更的条目 ID 列表供画布备注颜色联动
  */
 export function applyFrontendSyncPayloadToState(
   state: PageTagState,
@@ -3183,9 +3218,11 @@ export function applyFrontendSyncPayloadToState(
 ): {
   updatedCount: number;
   revertedCount: number;
+  questionCount: number;
+  statusChangedItemIds: string[];
 } {
   if (!payload || !Array.isArray(payload.devDoneIds)) {
-    return { updatedCount: 0, revertedCount: 0 };
+    return { updatedCount: 0, revertedCount: 0, questionCount: 0, statusChangedItemIds: [] };
   }
   const doneSet = new Set<string>(payload.devDoneIds.map((id) => String(id || '').trim()).filter(Boolean));
   const activeSet = new Set<string>(
@@ -3193,34 +3230,63 @@ export function applyFrontendSyncPayloadToState(
       ? payload.activeIds.map((id) => String(id || '').trim()).filter(Boolean)
       : []
   );
+  const questionsMap =
+    payload.devQuestions && typeof payload.devQuestions === 'object' ? payload.devQuestions : {};
 
   let updatedCount = 0;
   let revertedCount = 0;
+  let questionCount = 0;
+  const statusChangedItemIds: string[] = [];
 
   for (const item of state.followUpItems) {
     if (!item || item.completed) continue;
+    const logItem = state.logItems.find((l) => l.id === item.id);
+
     if (doneSet.has(item.id)) {
       if (!item.devCompleted) {
         item.devCompleted = true;
         item.devCompletedAt = payload.sentAt || nowMs;
+        item.rejectReason = undefined;
+        item.rejectedAt = undefined;
         updatedCount++;
+        statusChangedItemIds.push(item.id);
       }
-      const logItem = state.logItems.find((l) => l.id === item.id);
       if (logItem) {
         logItem.devCompleted = true;
         logItem.devCompletedAt = item.devCompletedAt;
+        logItem.rejectReason = undefined;
+        logItem.rejectedAt = undefined;
       }
     } else if (activeSet.has(item.id) && item.devCompleted) {
-      item.devCompleted = false;
-      item.devCompletedAt = undefined;
-      revertedCount++;
-      const logItem = state.logItems.find((l) => l.id === item.id);
+      // 如果是在设计师明确退回之后发生的旧心跳（sentAt <= rejectedAt），忽略旧状态避免误恢复
+      if (!item.rejectedAt || (payload.sentAt && payload.sentAt > item.rejectedAt)) {
+        item.devCompleted = false;
+        item.devCompletedAt = undefined;
+        revertedCount++;
+        statusChangedItemIds.push(item.id);
+        if (logItem) {
+          logItem.devCompleted = false;
+          logItem.devCompletedAt = undefined;
+        }
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(questionsMap, item.id)) {
+      const nextQ = String(questionsMap[item.id] || '').trim();
+      if (nextQ && item.devQuestion !== nextQ) {
+        item.devQuestion = nextQ;
+        item.devQuestionAt = payload.sentAt || nowMs;
+        questionCount++;
+      } else if (!nextQ && item.devQuestion) {
+        item.devQuestion = undefined;
+        item.devQuestionAt = undefined;
+      }
       if (logItem) {
-        logItem.devCompleted = false;
-        logItem.devCompletedAt = undefined;
+        logItem.devQuestion = item.devQuestion;
+        logItem.devQuestionAt = item.devQuestionAt;
       }
     }
   }
 
-  return { updatedCount, revertedCount };
+  return { updatedCount, revertedCount, questionCount, statusChangedItemIds };
 }

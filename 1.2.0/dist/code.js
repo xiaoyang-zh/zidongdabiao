@@ -20,7 +20,7 @@
   };
   var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 
-  // 1.2.0/src/core.ts
+  // src/core.ts
   var BASELINE_PLUGIN_DATA_KEY = "ios27_screen_baseline_v120";
   var LEGACY_BASELINE_KEYS = [
     "ios27_screen_baseline_v120",
@@ -1493,7 +1493,7 @@
       if (diff.componentLinkKey && diff.componentLinkKey.startsWith("COMP:")) {
         groupKey = `COMP_LINK:::${diff.componentLinkKey}:::${diff.category}:::${diff.unifiedDescription}`;
       } else {
-        groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.moduleId}:::${diff.category}:::${diff.unifiedDescription}`;
+        groupKey = `MOD_ITEM:::${diff.screenId}:::${diff.nodeId}:::${diff.category}:::${diff.unifiedDescription}`;
       }
       let group = groupedMap.get(groupKey);
       if (!group) {
@@ -1815,7 +1815,7 @@
     return description;
   }
 
-  // 1.2.0/src/code.ts
+  // src/code.ts
   var FULL_WIDTH = 440;
   var FULL_HEIGHT = 560;
   var MINI_WIDTH = 86;

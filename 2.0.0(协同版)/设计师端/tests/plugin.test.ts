@@ -579,10 +579,13 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
       sentAt: 2000,
       devDoneIds: ['item-1'],
       activeIds: ['item-2'],
+      devQuestions: { 'item-2': '这里折行怎么办？' },
     });
     expect(res1.updatedCount).toBe(1);
+    expect(res1.questionCount).toBe(1);
     expect(state.followUpItems[0].devCompleted).toBe(true);
     expect(state.followUpItems[0].completed).toBe(false);
+    expect(state.followUpItems[1].devQuestion).toBe('这里折行怎么办？');
     expect(state.logItems[0].devCompleted).toBe(true);
 
     const res2 = applyFrontendSyncPayloadToState(state, {
@@ -595,5 +598,66 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
     expect(res2.revertedCount).toBe(1);
     expect(state.followUpItems[0].devCompleted).toBe(false);
     expect(state.logItems[0].devCompleted).toBe(false);
+  });
+
+  it('14. 同模块内不同图层改成相同字号/字重时，各自独立生成两条待打标记录而不互相吞并', () => {
+    const feedModBefore = {
+      id: 'mod-feed',
+      name: '动态卡片',
+      type: 'FRAME',
+      visible: true,
+      width: 343,
+      height: 180,
+      children: [
+        {
+          id: 'txt-user',
+          name: 'Username',
+          type: 'TEXT',
+          visible: true,
+          width: 60,
+          height: 20,
+          characters: '丁磊',
+          fontSize: 16,
+          fontName: { family: 'PingFang SC', style: 'Semibold' },
+        },
+        {
+          id: 'txt-body',
+          name: '动态正文',
+          type: 'TEXT',
+          visible: true,
+          width: 300,
+          height: 44,
+          characters: '今天天气真不错一起去骑行吧',
+          fontSize: 16,
+          fontName: { family: 'PingFang SC', style: 'Semibold' },
+        },
+      ],
+    };
+
+    const feedModAfter = {
+      ...feedModBefore,
+      children: [
+        {
+          ...feedModBefore.children[0],
+          fontSize: 14,
+          fontName: { family: 'PingFang SC', style: 'Regular' },
+        },
+        {
+          ...feedModBefore.children[1],
+          fontSize: 14,
+          fontName: { family: 'PingFang SC', style: 'Regular' },
+        },
+      ],
+    };
+
+    const base = buildScreenSnapshot(createMockScreen({ children: [feedModBefore] }));
+    const curr = buildScreenSnapshot(createMockScreen({ children: [feedModAfter] }));
+    const { validDiffs } = compareScreenWithBaseline(base, curr);
+    const pending = mergeDiffsIntoPendingItems(validDiffs, []);
+
+    expect(pending.filter((i) => i.category === '字号大小')).toHaveLength(2);
+    expect(pending.filter((i) => i.category === '字体粗细')).toHaveLength(2);
+    expect(pending.map((i) => i.targetNodeId)).toContain('txt-user');
+    expect(pending.map((i) => i.targetNodeId)).toContain('txt-body');
   });
 });

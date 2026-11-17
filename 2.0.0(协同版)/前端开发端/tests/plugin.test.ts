@@ -579,10 +579,13 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
       sentAt: 2000,
       devDoneIds: ['item-1'],
       activeIds: ['item-2'],
+      devQuestions: { 'item-2': '这里折行怎么办？' },
     });
     expect(res1.updatedCount).toBe(1);
+    expect(res1.questionCount).toBe(1);
     expect(state.followUpItems[0].devCompleted).toBe(true);
     expect(state.followUpItems[0].completed).toBe(false);
+    expect(state.followUpItems[1].devQuestion).toBe('这里折行怎么办？');
     expect(state.logItems[0].devCompleted).toBe(true);
 
     const res2 = applyFrontendSyncPayloadToState(state, {

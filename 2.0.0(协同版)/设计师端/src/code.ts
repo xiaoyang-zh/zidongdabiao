@@ -6,7 +6,11 @@ import {
   FILTER_RULES_PLUGIN_DATA_KEY,
   USER_PHRASE_MEMORY_KEY,
   SYNC_CHANNEL_PLUGIN_DATA_KEY,
+  SHARED_COLLAB_NAMESPACE,
+  SHARED_COLLAB_FEED_KEY,
+  SHARED_COLLAB_CHANNEL_KEY,
   FrontendSyncPayload,
+  DesignerSyncPayload,
   applyFrontendSyncPayloadToState,
   UserPhraseMemory,
   DEFAULT_USER_PHRASE_MEMORY,
@@ -249,8 +253,17 @@ function saveUserPhraseMemory(memory: UserPhraseMemory): void {
  */
 function ensureSyncChannelId(): string {
   try {
+    const existingShared = (
+      figma.root.getSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY) || ''
+    ).trim();
+    if (existingShared && existingShared.length >= 8) {
+      return existingShared;
+    }
     const existing = (figma.root.getPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY) || '').trim();
     if (existing && existing.length >= 8) {
+      try {
+        figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY, existing);
+      } catch (_e) {}
       return existing;
     }
   } catch (_e) {}
@@ -266,6 +279,7 @@ function ensureSyncChannelId(): string {
   const channelId = `qxj_dabiao_v2_${deterministicHex}`;
   try {
     figma.root.setPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY, channelId);
+    figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY, channelId);
   } catch (_e) {}
   return channelId;
 }
@@ -404,6 +418,40 @@ function loadGlobalTagState(): PageTagState {
   };
 }
 
+function writeSharedCollabFeed(state: PageTagState): void {
+  try {
+    const feedJson = JSON.stringify({
+      updatedAt: Date.now(),
+      followUpItems: state.followUpItems || [],
+      logItems: state.logItems || [],
+    });
+    const CHUNK_SIZE = 24000;
+    if (feedJson.length <= CHUNK_SIZE) {
+      figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_FEED_KEY, feedJson);
+      figma.root.setSharedPluginData(
+        SHARED_COLLAB_NAMESPACE,
+        `${SHARED_COLLAB_FEED_KEY}_chunks`,
+        ''
+      );
+    } else {
+      const totalChunks = Math.ceil(feedJson.length / CHUNK_SIZE);
+      figma.root.setSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_FEED_KEY, '');
+      figma.root.setSharedPluginData(
+        SHARED_COLLAB_NAMESPACE,
+        `${SHARED_COLLAB_FEED_KEY}_chunks`,
+        String(totalChunks)
+      );
+      for (let i = 0; i < totalChunks; i++) {
+        figma.root.setSharedPluginData(
+          SHARED_COLLAB_NAMESPACE,
+          `${SHARED_COLLAB_FEED_KEY}_${i}`,
+          feedJson.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+        );
+      }
+    }
+  } catch (_err) {}
+}
+
 function saveGlobalTagState(state: PageTagState): void {
   try {
     const json = JSON.stringify(state);
@@ -423,6 +471,8 @@ function saveGlobalTagState(state: PageTagState): void {
       }
     }
   } catch (_err) {}
+  // 同步写入跨插件共享区（供不同 pluginId 的前端开发端直接从 Figma 文件读取）
+  writeSharedCollabFeed(state);
 }
 
 /**
@@ -566,53 +616,146 @@ async function mergePendingItemsIntoBaseline(
 }
 
 const TARGET_ANNOTATION_CATEGORY_LABEL = '开发_待修改';
+const VERIFY_ANNOTATION_CATEGORY_LABEL = '前端已改_待验收';
 let cachedDevModifyCategoryId: string | undefined;
+let cachedVerifyCategoryId: string | undefined;
+
+interface UndoCanvasSnapshot {
+  nodeId: string;
+  hadAnnotation: boolean;
+  prevAnnotations: any[];
+}
+
+interface PluginUndoRecord {
+  undoId: string;
+  description: string;
+  prevStateJson: string;
+  canvasSnapshots: UndoCanvasSnapshot[];
+}
+
+const pluginUndoStack: PluginUndoRecord[] = [];
+
+async function captureCanvasAnnotations(nodeIds: string[]): Promise<UndoCanvasSnapshot[]> {
+  const res: UndoCanvasSnapshot[] = [];
+  const seen = new Set<string>();
+  for (const nid of nodeIds) {
+    if (!nid || seen.has(nid)) continue;
+    seen.add(nid);
+    try {
+      const node = await figma.getNodeByIdAsync(nid);
+      if (!node || (node as any).removed) continue;
+      let target: any = node;
+      while (target && target.type !== 'PAGE' && target.type !== 'DOCUMENT') {
+        if ('annotations' in target) break;
+        target = target.parent;
+      }
+      if (!target || !('annotations' in target)) continue;
+      const rawAnns = Array.isArray(target.annotations)
+        ? target.annotations.map((a: any) => ({
+            label: a.label,
+            labelMarkdown: a.labelMarkdown,
+            categoryId: a.categoryId,
+            properties: Array.isArray(a.properties)
+              ? a.properties.map((p: any) => ({ type: p.type }))
+              : undefined,
+          }))
+        : [];
+      res.push({
+        nodeId: target.id,
+        hadAnnotation: rawAnns.length > 0,
+        prevAnnotations: rawAnns,
+      });
+    } catch (_e) {}
+  }
+  return res;
+}
+
+function pushPluginUndoRecord(
+  description: string,
+  prevState: PageTagState,
+  canvasSnapshots: UndoCanvasSnapshot[]
+): { undoId: string; message: string } {
+  const undoId = `UNDO_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  pluginUndoStack.push({
+    undoId,
+    description,
+    prevStateJson: JSON.stringify(prevState),
+    canvasSnapshots,
+  });
+  if (pluginUndoStack.length > 15) {
+    pluginUndoStack.shift();
+  }
+  return { undoId, message: description };
+}
+
+function buildDesignerSyncPayload(state: PageTagState, channelId: string): DesignerSyncPayload {
+  return {
+    v: 2,
+    role: 'designer',
+    channelId,
+    sentAt: Date.now(),
+    items: (state.followUpItems || []).map((i) => ({
+      id: i.id,
+      completed: Boolean(i.completed),
+      devCompleted: Boolean(i.devCompleted),
+      rejectReason: i.rejectReason,
+      rejectedAt: i.rejectedAt,
+    })),
+    followUpItems: state.followUpItems || [],
+    logItems: (state.logItems || []).slice(0, 200),
+  };
+}
 
 /**
- * 获取或自动创建图 1 中的「开发_待修改」（红色）备注分类
+ * 获取或自动创建指定阶段的 Figma 原生备注分类（待改: 红色；待验收: 紫色）
  */
-async function resolveDevModifyCategoryId(): Promise<string | undefined> {
+async function resolveAnnotationCategoryIdByStage(
+  stage: 'todo' | 'verify' = 'todo'
+): Promise<string | undefined> {
+  const targetLabel =
+    stage === 'verify' ? VERIFY_ANNOTATION_CATEGORY_LABEL : TARGET_ANNOTATION_CATEGORY_LABEL;
+  const cached = stage === 'verify' ? cachedVerifyCategoryId : cachedDevModifyCategoryId;
+  if (cached) return cached;
+
   try {
     const annsApi = (figma as any).annotations;
     if (!annsApi || typeof annsApi.getAnnotationCategoriesAsync !== 'function') {
-      return cachedDevModifyCategoryId;
+      return cached;
     }
     const categories = await annsApi.getAnnotationCategoriesAsync();
     if (Array.isArray(categories)) {
       const exact = categories.find(
-        (c: any) =>
-          c &&
-          typeof c.label === 'string' &&
-          c.label.trim() === TARGET_ANNOTATION_CATEGORY_LABEL
+        (c: any) => c && typeof c.label === 'string' && c.label.trim() === targetLabel
       );
       if (exact && exact.id) {
-        cachedDevModifyCategoryId = exact.id;
+        if (stage === 'verify') cachedVerifyCategoryId = exact.id;
+        else cachedDevModifyCategoryId = exact.id;
         return exact.id;
       }
-      const fuzzy = categories.find(
-        (c: any) =>
-          c &&
-          typeof c.label === 'string' &&
-          c.label.includes('开发') &&
-          c.label.includes('待修改')
-      );
+      const fuzzy = categories.find((c: any) => {
+        if (!c || typeof c.label !== 'string') return false;
+        if (stage === 'verify') return c.label.includes('待验收');
+        return c.label.includes('开发') && c.label.includes('待修改');
+      });
       if (fuzzy && fuzzy.id) {
-        cachedDevModifyCategoryId = fuzzy.id;
+        if (stage === 'verify') cachedVerifyCategoryId = fuzzy.id;
+        else cachedDevModifyCategoryId = fuzzy.id;
         return fuzzy.id;
       }
     }
     if (typeof annsApi.addAnnotationCategoryAsync === 'function') {
       const created = await annsApi.addAnnotationCategoryAsync({
-        label: TARGET_ANNOTATION_CATEGORY_LABEL,
-        color: 'red',
+        label: targetLabel,
+        color: stage === 'verify' ? 'violet' : 'red',
       });
       if (created && created.id) {
-        cachedDevModifyCategoryId = created.id;
+        if (stage === 'verify') cachedVerifyCategoryId = created.id;
+        else cachedDevModifyCategoryId = created.id;
         return created.id;
       }
     }
   } catch (_err) {}
-  return cachedDevModifyCategoryId;
+  return stage === 'verify' ? cachedVerifyCategoryId : cachedDevModifyCategoryId;
 }
 
 /**
@@ -667,7 +810,8 @@ async function setNodeAnnotationSafe(
   nodeId: string,
   labelText: string | null,
   explicitPropertyTypes?: string[],
-  categoryHint?: string
+  categoryHint?: string,
+  annotationStage: 'todo' | 'verify' = 'todo'
 ): Promise<boolean> {
   const node = await figma.getNodeByIdAsync(nodeId);
   if (!node || (node as any).removed) return false;
@@ -690,7 +834,7 @@ async function setNodeAnnotationSafe(
       return true;
     }
 
-    const categoryId = await resolveDevModifyCategoryId();
+    const categoryId = await resolveAnnotationCategoryIdByStage(annotationStage);
 
     // 合并节点已有的挂载属性 + 本次改动对应的挂载属性（图 2「+ 属性」）
     const mergedProps = new Set<string>();
@@ -996,6 +1140,7 @@ async function sendInitialStateToUI() {
     filterRules,
     phraseMemory,
     syncChannelId,
+    designerSyncPayload: buildDesignerSyncPayload(state, syncChannelId),
     selectionSummary: getSelectionSummaryForMini(),
   });
 
@@ -1389,12 +1534,14 @@ async function executeTaggingForPendingItems(
   }
 
   const state = loadGlobalTagState();
+  const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
   await syncFollowUpWithCanvasAnnotations(state);
 
   const nowMs = Date.now();
   const nowFormatted = formatTimestampToMinute(nowMs);
 
   const targetGroups = new Map<string, PendingTagItem[]>();
+  const affectedNodeIds: string[] = [];
   for (const item of itemsToSubmit) {
     let groupTargetId: string;
     if (forceModuleSummary) {
@@ -1404,6 +1551,7 @@ async function executeTaggingForPendingItems(
       groupTargetId =
         itemProps.length > 0 ? item.targetNodeId : item.moduleId || item.targetNodeId;
     }
+    affectedNodeIds.push(groupTargetId, item.targetNodeId);
     const gKey = `${item.screenId}:::${groupTargetId}`;
     let list = targetGroups.get(gKey);
     if (!list) {
@@ -1412,6 +1560,7 @@ async function executeTaggingForPendingItems(
     }
     list.push(item);
   }
+  const canvasSnapshots = await captureCanvasAnnotations(affectedNodeIds);
 
   for (const itemsInGroup of targetGroups.values()) {
     const first = itemsInGroup[0];
@@ -1557,11 +1706,15 @@ async function executeTaggingForPendingItems(
   } catch (_ignore) {}
 
   const doneToast = `已打标 ${itemsToSubmit.length} 处改动`;
+  const undoAction = pushPluginUndoRecord(doneToast, prevStateSnapshot, canvasSnapshots);
+  const channelId = ensureSyncChannelId();
   figma.notify(doneToast);
   figma.ui.postMessage({
     type: 'TAG_SUBMIT_SUCCESS',
     state,
     toastMessage: doneToast,
+    undoAction,
+    designerSyncPayload: buildDesignerSyncPayload(state, channelId),
   });
 
   // 异步将所有已打标项的最新状态并入各自画板基准
@@ -1902,6 +2055,7 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'IGNORE_PENDING_ITEM') {
     const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
     const idx = state.pendingItems.findIndex((i) => i.id === msg.itemId);
     if (idx !== -1) {
       const [ignoredItem] = state.pendingItems.splice(idx, 1);
@@ -1909,7 +2063,9 @@ figma.ui.onmessage = async (msg: any) => {
       sigs.add(getItemIgnoreSignature(ignoredItem));
       state.ignoredSignatures = Array.from(sigs).slice(-2000);
       saveGlobalTagState(state);
-      figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+      const undoMsg = '已移除此条改动';
+      const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
+      figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage: undoMsg, undoAction });
       figma.notify('已移除此条改动（后续再改仍会提醒）');
       await mergePendingItemsIntoBaseline([ignoredItem]);
     }
@@ -1921,6 +2077,7 @@ figma.ui.onmessage = async (msg: any) => {
     const itemIds: string[] = Array.isArray(msg.itemIds) ? msg.itemIds : [];
     const idSet = new Set(itemIds);
     const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
     const toIgnore = state.pendingItems.filter((i) => idSet.has(i.id));
     if (toIgnore.length > 0) {
       state.pendingItems = state.pendingItems.filter((i) => !idSet.has(i.id));
@@ -1930,7 +2087,9 @@ figma.ui.onmessage = async (msg: any) => {
       }
       state.ignoredSignatures = Array.from(sigs).slice(-2000);
       saveGlobalTagState(state);
-      figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+      const undoMsg = `已移除 ${toIgnore.length} 处改动`;
+      const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
+      figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage: undoMsg, undoAction });
       figma.notify(`已移除这 ${toIgnore.length} 处改动（后续再改仍会提醒）`);
       await mergePendingItemsIntoBaseline(toIgnore);
     }
@@ -1939,6 +2098,7 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'CLEAR_PENDING_ITEMS') {
     const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
     const toClear = [...state.pendingItems];
     const count = toClear.length;
     if (count > 0) {
@@ -1949,7 +2109,9 @@ figma.ui.onmessage = async (msg: any) => {
       }
       state.ignoredSignatures = Array.from(sigs).slice(-2000);
       saveGlobalTagState(state);
-      figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+      const undoMsg = `已清空 ${count} 处改动`;
+      const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
+      figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage: undoMsg, undoAction });
       figma.notify(`已清空 ${count} 处改动，后续从当前画面重新算起`);
       await mergePendingItemsIntoBaseline(toClear, true);
     }
@@ -2347,11 +2509,15 @@ figma.ui.onmessage = async (msg: any) => {
 
       saveGlobalTagState(state);
       saveUserPhraseMemory(phraseMemory);
-      figma.notify(`已将 ${annotatedNodes.length} 条备注收入「跟进」列表`);
+      const channelId = ensureSyncChannelId();
+      const manualToast = `已将 ${annotatedNodes.length} 条备注收入「跟进」列表`;
+      figma.notify(manualToast);
       figma.ui.postMessage({
         type: 'MANUAL_TAG_SUCCESS',
         state,
         phraseMemory,
+        toastMessage: manualToast,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId),
       });
     } catch (_err) {
       figma.notify('手动打标未完成，请重试');
@@ -2386,14 +2552,19 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'TOGGLE_FOLLOWUP_COMPLETED') {
     const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
     const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
     if (!followItem) return;
 
+    const canvasSnapshots = await captureCanvasAnnotations([followItem.targetNodeId]);
     const nextCompleted = Boolean(msg.completed);
     const nowMs = Date.now();
     followItem.completed = nextCompleted;
     followItem.completedAt = nextCompleted ? nowMs : undefined;
-    if (!nextCompleted) {
+    if (nextCompleted) {
+      followItem.rejectReason = undefined;
+      followItem.rejectedAt = undefined;
+    } else {
       followItem.devCompleted = false;
       followItem.devCompletedAt = undefined;
     }
@@ -2402,7 +2573,10 @@ figma.ui.onmessage = async (msg: any) => {
     if (logItem) {
       logItem.completed = nextCompleted;
       logItem.completedAt = nextCompleted ? nowMs : undefined;
-      if (!nextCompleted) {
+      if (nextCompleted) {
+        logItem.rejectReason = undefined;
+        logItem.rejectedAt = undefined;
+      } else {
         logItem.devCompleted = false;
         logItem.devCompletedAt = undefined;
       }
@@ -2410,28 +2584,84 @@ figma.ui.onmessage = async (msg: any) => {
 
     if (nextCompleted) {
       await setNodeAnnotationSafe(followItem.targetNodeId, null);
-      figma.notify('验收通过，画布备注已自动移除');
     } else {
       const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
-      await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel);
-      figma.notify('已恢复为待改，画布备注已重新挂回');
+      await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel, undefined, undefined, 'todo');
     }
 
     saveGlobalTagState(state);
-    figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+    const toastMessage = nextCompleted ? '验收通过，画布备注已移除' : '已恢复为待改，画布备注已挂回';
+    const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+    const channelId = ensureSyncChannelId();
+    figma.notify(toastMessage);
+    figma.ui.postMessage({
+      type: 'STATE_UPDATED',
+      state,
+      toastMessage,
+      undoAction,
+      designerSyncPayload: buildDesignerSyncPayload(state, channelId),
+    });
     return;
   }
 
-  // 设计师将「待验收」事项退回给前端重新修改（保持画布备注存在）
+  // 一键批量验收通过（批量消掉画布备注）
+  if (msg.type === 'BATCH_COMPLETE_FOLLOWUP') {
+    const itemIds: string[] = Array.isArray(msg.itemIds) ? msg.itemIds : [];
+    const idSet = new Set(itemIds);
+    const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
+    const targets = state.followUpItems.filter((i) => !i.completed && idSet.has(i.id));
+    if (targets.length === 0) return;
+
+    const canvasSnapshots = await captureCanvasAnnotations(targets.map((t) => t.targetNodeId));
+    const nowMs = Date.now();
+    for (const item of targets) {
+      item.completed = true;
+      item.completedAt = nowMs;
+      item.rejectReason = undefined;
+      item.rejectedAt = undefined;
+      const logItem = state.logItems.find((l) => l.id === item.id);
+      if (logItem) {
+        logItem.completed = true;
+        logItem.completedAt = nowMs;
+        logItem.rejectReason = undefined;
+        logItem.rejectedAt = undefined;
+      }
+      await setNodeAnnotationSafe(item.targetNodeId, null);
+    }
+
+    saveGlobalTagState(state);
+    const toastMessage = `已全部验收通过 ${targets.length} 项`;
+    const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+    const channelId = ensureSyncChannelId();
+    figma.notify(toastMessage);
+    figma.ui.postMessage({
+      type: 'STATE_UPDATED',
+      state,
+      toastMessage,
+      undoAction,
+      designerSyncPayload: buildDesignerSyncPayload(state, channelId),
+    });
+    return;
+  }
+
+  // 设计师将「待验收」事项退回给前端重新修改（支持附带退回原因，并恢复画布备注为红色「开发_待修改」）
   if (msg.type === 'REJECT_DEV_VERIFY_ITEM') {
     const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
     const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
     if (!followItem) return;
+
+    const canvasSnapshots = await captureCanvasAnnotations([followItem.targetNodeId]);
+    const reason = String(msg.reason || '').trim();
+    const nowMs = Date.now();
 
     followItem.devCompleted = false;
     followItem.devCompletedAt = undefined;
     followItem.completed = false;
     followItem.completedAt = undefined;
+    followItem.rejectReason = reason || '未通过验收，请对照画布重改';
+    followItem.rejectedAt = nowMs;
 
     const logItem = state.logItems.find((l) => l.id === msg.itemId);
     if (logItem) {
@@ -2439,16 +2669,71 @@ figma.ui.onmessage = async (msg: any) => {
       logItem.devCompletedAt = undefined;
       logItem.completed = false;
       logItem.completedAt = undefined;
+      logItem.rejectReason = followItem.rejectReason;
+      logItem.rejectedAt = nowMs;
     }
 
+    const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
+    await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel, undefined, undefined, 'todo');
+
     saveGlobalTagState(state);
-    const toastMessage = '已退回「待改」，前端刷新即可重新处理';
+    const toastMessage = reason ? `已退回重改（${reason}）` : '已退回「待改」';
+    const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+    const channelId = ensureSyncChannelId();
     figma.notify(toastMessage);
-    figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage });
+    figma.ui.postMessage({
+      type: 'STATE_UPDATED',
+      state,
+      toastMessage,
+      undoAction,
+      designerSyncPayload: buildDesignerSyncPayload(state, channelId),
+    });
     return;
   }
 
-  // 设计师端同步前端开发上传的进度（云端一键拉取或粘贴同步码）
+  // 执行撤回（恢复最近一次打标 / 移除 / 打对勾 / 退回操作及画布备注）
+  if (msg.type === 'UNDO_ACTION') {
+    const undoId = String(msg.undoId || '');
+    const idx = undoId
+      ? pluginUndoStack.findIndex((u) => u.undoId === undoId)
+      : pluginUndoStack.length - 1;
+    if (idx === -1) {
+      figma.ui.postMessage({ type: 'TOAST_HINT', message: '该操作已过期或已撤回' });
+      return;
+    }
+    const [rec] = pluginUndoStack.splice(idx, 1);
+    try {
+      const prevState = JSON.parse(rec.prevStateJson) as PageTagState;
+      saveGlobalTagState(prevState);
+
+      for (const snap of rec.canvasSnapshots || []) {
+        try {
+          const node = await figma.getNodeByIdAsync(snap.nodeId);
+          if (!node || (node as any).removed || !('annotations' in node)) continue;
+          if (!snap.hadAnnotation) {
+            (node as any).annotations = [];
+          } else {
+            (node as any).annotations = snap.prevAnnotations;
+          }
+        } catch (_err) {}
+      }
+
+      const channelId = ensureSyncChannelId();
+      const toastMessage = '已撤回上一步操作';
+      figma.notify(toastMessage);
+      figma.ui.postMessage({
+        type: 'STATE_UPDATED',
+        state: prevState,
+        toastMessage,
+        designerSyncPayload: buildDesignerSyncPayload(prevState, channelId),
+      });
+    } catch (_err) {
+      figma.ui.postMessage({ type: 'TOAST_HINT', message: '撤回失败，请手动检查' });
+    }
+    return;
+  }
+
+  // 设计师端同步前端开发上传的进度（云端一键拉取或粘贴同步码），同时自动将画布备注颜色联动切换为「前端已改_待验收」
   if (msg.type === 'APPLY_FRONTEND_SYNC_PAYLOAD') {
     const payload = msg.payload as FrontendSyncPayload;
     if (!payload || !Array.isArray(payload.devDoneIds)) {
@@ -2460,31 +2745,44 @@ figma.ui.onmessage = async (msg: any) => {
     }
 
     const state = loadGlobalTagState();
-    const { updatedCount, revertedCount } = applyFrontendSyncPayloadToState(
-      state,
-      payload,
-      Date.now()
-    );
+    const { updatedCount, revertedCount, questionCount, statusChangedItemIds } =
+      applyFrontendSyncPayloadToState(state, payload, Date.now());
+
+    // 联动更新对应画布节点的原生备注分类颜色（待验收 -> 紫色「前端已改_待验收」；待改 -> 红色「开发_待修改」）
+    for (const cid of statusChangedItemIds) {
+      const fItem = state.followUpItems.find((i) => i.id === cid);
+      if (!fItem || fItem.completed) continue;
+      const stage = fItem.devCompleted ? 'verify' : 'todo';
+      const labelText = formatAnnotationLabel(fItem.timestamp, fItem.description);
+      await setNodeAnnotationSafe(fItem.targetNodeId, labelText, undefined, undefined, stage);
+    }
+
     saveGlobalTagState(state);
 
     let toastMessage = '';
-    if (updatedCount > 0) {
-      toastMessage = `已同步前端进度：新增 ${updatedCount} 项进入「待验收」`;
-    } else if (revertedCount > 0) {
-      toastMessage = `已同步前端进度：${revertedCount} 项恢复为「待改」`;
+    const parts: string[] = [];
+    if (updatedCount > 0) parts.push(`${updatedCount} 项进入「待验收」`);
+    if (revertedCount > 0) parts.push(`${revertedCount} 项恢复「待改」`);
+    if (questionCount > 0) parts.push(`${questionCount} 条前端提问`);
+
+    if (parts.length > 0) {
+      toastMessage = `已同步：${parts.join('，')}`;
     } else {
       const totalVerify = state.followUpItems.filter((i) => !i.completed && i.devCompleted).length;
-      toastMessage =
-        totalVerify > 0
-          ? `已是最新进度（当前共 ${totalVerify} 项待验收）`
-          : '前端暂无新勾选的已改项';
+      toastMessage = msg.silent
+        ? ''
+        : totalVerify > 0
+        ? `已是最新进度（当前共 ${totalVerify} 项待验收）`
+        : '前端暂无新更新';
     }
 
-    figma.notify(toastMessage);
+    if (toastMessage) figma.notify(toastMessage);
     figma.ui.postMessage({
       type: 'FRONTEND_SYNC_APPLIED',
       state,
       updatedCount,
+      questionCount,
+      silent: Boolean(msg.silent),
       toastMessage,
     });
     return;

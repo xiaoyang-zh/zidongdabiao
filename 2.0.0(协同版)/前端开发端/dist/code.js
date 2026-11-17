@@ -17,11 +17,14 @@
     return a;
   };
 
-  // 2.0.0(协同版)/前端开发端/src/core.ts
+  // src/core.ts
   var LEGACY_PAGE_STATE_KEYS = [
     "ios27_page_tag_state_v120"
   ];
   var SYNC_CHANNEL_PLUGIN_DATA_KEY = "ios27_collab_sync_channel_v200";
+  var SHARED_COLLAB_NAMESPACE = "zidongdabiao_collab";
+  var SHARED_COLLAB_FEED_KEY = "collab_feed_v200";
+  var SHARED_COLLAB_CHANNEL_KEY = "collab_channel_v200";
   var THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1e3;
   var ONE_DAY_MS = 1 * 24 * 60 * 60 * 1e3;
   var SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1e3;
@@ -50,18 +53,22 @@
     return s;
   }
 
-  // 2.0.0(协同版)/前端开发端/src/code.ts
+  // src/code.ts
   var FULL_WIDTH = 440;
   var FULL_HEIGHT = 560;
   var MINI_WIDTH = 86;
   var MINI_HEIGHT = 40;
   var LOCAL_DEV_DONE_STORAGE_KEY = "ios27_dev_local_done_map_v200";
+  var LOCAL_DEV_QUESTION_STORAGE_KEY = "ios27_dev_local_question_map_v200";
+  var LOCAL_DESIGNER_SYNC_STORAGE_KEY = "ios27_dev_local_designer_sync_v200";
+  var LOCAL_DESIGNER_FEED_STORAGE_KEY = "ios27_dev_local_designer_feed_v200";
   figma.showUI(__html__, {
     width: FULL_WIDTH,
     height: FULL_HEIGHT,
     themeColors: false
   });
   var savedWindowSize = { width: FULL_WIDTH, height: FULL_HEIGHT };
+  var devUndoStack = [];
   function readPluginDataByKey(holder, key) {
     try {
       const chunkCountStr = holder.getPluginData(`${key}_chunks`);
@@ -80,8 +87,30 @@
       return "";
     }
   }
+  function readSharedPluginDataByKey(holder, namespace, key) {
+    try {
+      const chunkCountStr = holder.getSharedPluginData(namespace, `${key}_chunks`);
+      if (chunkCountStr) {
+        const count = parseInt(chunkCountStr, 10);
+        if (count > 0) {
+          let raw = "";
+          for (let i = 0; i < count; i++) {
+            raw += holder.getSharedPluginData(namespace, `${key}_${i}`);
+          }
+          return raw;
+        }
+      }
+      return holder.getSharedPluginData(namespace, key) || "";
+    } catch (_e) {
+      return "";
+    }
+  }
   function getSyncChannelId() {
     try {
+      const existingShared = (figma.root.getSharedPluginData(SHARED_COLLAB_NAMESPACE, SHARED_COLLAB_CHANNEL_KEY) || "").trim();
+      if (existingShared && existingShared.length >= 8) {
+        return existingShared;
+      }
       const existing = (figma.root.getPluginData(SYNC_CHANNEL_PLUGIN_DATA_KEY) || "").trim();
       if (existing && existing.length >= 8) {
         return existing;
@@ -98,9 +127,9 @@
     const deterministicHex = (hash >>> 0).toString(16).padStart(8, "0");
     return `qxj_dabiao_v2_${deterministicHex}`;
   }
-  async function loadLocalDevDoneMap(channelId) {
+  async function loadChannelMap(storageKey, channelId) {
     try {
-      const allMaps = await figma.clientStorage.getAsync(LOCAL_DEV_DONE_STORAGE_KEY) || {};
+      const allMaps = await figma.clientStorage.getAsync(storageKey) || {};
       if (allMaps && typeof allMaps === "object" && allMaps[channelId]) {
         return allMaps[channelId];
       }
@@ -108,59 +137,115 @@
     }
     return {};
   }
-  async function saveLocalDevDoneMap(channelId, map) {
+  async function saveChannelMap(storageKey, channelId, map) {
     try {
-      const allMaps = await figma.clientStorage.getAsync(LOCAL_DEV_DONE_STORAGE_KEY) || {};
+      const allMaps = await figma.clientStorage.getAsync(storageKey) || {};
       const nextAll = typeof allMaps === "object" && allMaps ? __spreadValues({}, allMaps) : {};
       nextAll[channelId] = map;
-      await figma.clientStorage.setAsync(LOCAL_DEV_DONE_STORAGE_KEY, nextAll);
+      await figma.clientStorage.setAsync(storageKey, nextAll);
     } catch (_e) {
     }
   }
   async function loadDeveloperViewState() {
     const syncChannelId = getSyncChannelId();
-    const localDevMap = await loadLocalDevDoneMap(syncChannelId);
+    const localDevMap = await loadChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+    const localQuestionMap = await loadChannelMap(
+      LOCAL_DEV_QUESTION_STORAGE_KEY,
+      syncChannelId
+    );
+    const designerSyncMap = await loadChannelMap(
+      LOCAL_DESIGNER_SYNC_STORAGE_KEY,
+      syncChannelId
+    );
     const mergedFollowUpMap = /* @__PURE__ */ new Map();
     const mergedLogMap = /* @__PURE__ */ new Map();
-    for (const key of LEGACY_PAGE_STATE_KEYS) {
-      const raw = readPluginDataByKey(figma.root, key) || readPluginDataByKey(figma.currentPage, key);
-      if (!raw) continue;
+    const enrichItem = (item) => {
+      item.timestamp = formatShortTimestamp(item.timestamp);
+      if (/^(?:Rectangle|Frame|Group|Vector|Ellipse|Line|Polygon|Star|Instance|Section)\s*\d*$/i.test(
+        String(item.targetNodeName || "").trim()
+      )) {
+        item.targetNodeName = "\u7EC4\u4EF6\u5143\u7D20";
+      }
+      const cloudSt = designerSyncMap[item.id];
+      if (cloudSt && typeof cloudSt === "object") {
+        if (cloudSt.completed) {
+          item.completed = true;
+        }
+        if (cloudSt.rejectReason) {
+          item.rejectReason = cloudSt.rejectReason;
+          item.rejectedAt = cloudSt.rejectedAt;
+          if (!cloudSt.completed) {
+            item.devCompleted = false;
+          }
+        }
+      }
+      if (!item.completed) {
+        if (typeof localDevMap[item.id] === "boolean") {
+          item.devCompleted = localDevMap[item.id];
+        }
+        if (Object.prototype.hasOwnProperty.call(localQuestionMap, item.id)) {
+          item.devQuestion = localQuestionMap[item.id] || void 0;
+        }
+      }
+    };
+    const feedSources = [];
+    let sharedFeed = null;
+    const sharedFeedRaw = readSharedPluginDataByKey(
+      figma.root,
+      SHARED_COLLAB_NAMESPACE,
+      SHARED_COLLAB_FEED_KEY
+    );
+    if (sharedFeedRaw) {
       try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object") continue;
-        if (Array.isArray(parsed.followUpItems)) {
-          for (const item of parsed.followUpItems) {
-            if (item && item.id && !mergedFollowUpMap.has(item.id)) {
-              item.timestamp = formatShortTimestamp(item.timestamp);
-              if (/^(?:Rectangle|Frame|Group|Vector|Ellipse|Line|Polygon|Star|Instance|Section)\s*\d*$/i.test(
-                String(item.targetNodeName || "").trim()
-              )) {
-                item.targetNodeName = "\u7EC4\u4EF6\u5143\u7D20";
-              }
-              if (!item.completed && typeof localDevMap[item.id] === "boolean") {
-                item.devCompleted = localDevMap[item.id];
-              }
-              mergedFollowUpMap.set(item.id, item);
-            }
+        const parsedShared = JSON.parse(sharedFeedRaw);
+        if (parsedShared && typeof parsedShared === "object") {
+          sharedFeed = parsedShared;
+        }
+      } catch (_e) {
+      }
+    }
+    const cloudFeed = await loadChannelMap(LOCAL_DESIGNER_FEED_STORAGE_KEY, syncChannelId);
+    const validCloudFeed = cloudFeed && (Array.isArray(cloudFeed.followUpItems) || Array.isArray(cloudFeed.logItems)) ? cloudFeed : null;
+    if (sharedFeed && validCloudFeed) {
+      const sharedTs = Number(sharedFeed.updatedAt) || 0;
+      const cloudTs = Number(validCloudFeed.updatedAt) || 0;
+      feedSources.push(cloudTs >= sharedTs ? validCloudFeed : sharedFeed);
+    } else if (sharedFeed) {
+      feedSources.push(sharedFeed);
+    } else if (validCloudFeed) {
+      feedSources.push(validCloudFeed);
+    }
+    if (feedSources.length === 0) {
+      for (const key of LEGACY_PAGE_STATE_KEYS) {
+        const raw = readPluginDataByKey(figma.root, key) || readPluginDataByKey(figma.currentPage, key);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            feedSources.push(parsed);
+          }
+        } catch (_err) {
+        }
+      }
+    }
+    for (const parsed of feedSources) {
+      if (Array.isArray(parsed.followUpItems)) {
+        for (const item of parsed.followUpItems) {
+          if (item && item.id && !mergedFollowUpMap.has(item.id)) {
+            const copy = __spreadValues({}, item);
+            enrichItem(copy);
+            mergedFollowUpMap.set(copy.id, copy);
           }
         }
-        if (Array.isArray(parsed.logItems)) {
-          for (const item of parsed.logItems) {
-            if (item && item.id && !mergedLogMap.has(item.id)) {
-              item.timestamp = formatShortTimestamp(item.timestamp);
-              if (/^(?:Rectangle|Frame|Group|Vector|Ellipse|Line|Polygon|Star|Instance|Section)\s*\d*$/i.test(
-                String(item.targetNodeName || "").trim()
-              )) {
-                item.targetNodeName = "\u7EC4\u4EF6\u5143\u7D20";
-              }
-              if (!item.completed && typeof localDevMap[item.id] === "boolean") {
-                item.devCompleted = localDevMap[item.id];
-              }
-              mergedLogMap.set(item.id, item);
-            }
+      }
+      if (Array.isArray(parsed.logItems)) {
+        for (const item of parsed.logItems) {
+          if (item && item.id && !mergedLogMap.has(item.id)) {
+            const copy = __spreadValues({}, item);
+            enrichItem(copy);
+            mergedLogMap.set(copy.id, copy);
           }
         }
-      } catch (_err) {
       }
     }
     return {
@@ -195,6 +280,7 @@
     await sendInitToDeveloperUI();
   });
   figma.ui.onmessage = async (msg) => {
+    var _a;
     if (!msg || typeof msg.type !== "string") return;
     if (msg.type === "INIT" || msg.type === "REFRESH_DEV_LIST") {
       await sendInitToDeveloperUI(msg.type === "REFRESH_DEV_LIST" ? "\u5DF2\u5237\u65B0\u6700\u65B0\u8DDF\u8FDB\u5217\u8868" : void 0);
@@ -205,31 +291,202 @@
       const devCompleted = Boolean(msg.devCompleted);
       if (!itemId) return;
       const syncChannelId = getSyncChannelId();
-      const localMap = await loadLocalDevDoneMap(syncChannelId);
-      localMap[itemId] = devCompleted;
-      await saveLocalDevDoneMap(syncChannelId, localMap);
+      const localDoneMap = await loadChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+      const localQMap = await loadChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId);
+      const designerMap = await loadChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId);
+      const undoId = `DEV_UNDO_${Date.now()}`;
+      devUndoStack.push({
+        undoId,
+        prevDoneMapJson: JSON.stringify(localDoneMap),
+        prevQuestionMapJson: JSON.stringify(localQMap),
+        prevDesignerMapJson: JSON.stringify(designerMap)
+      });
+      if (devUndoStack.length > 15) devUndoStack.shift();
+      localDoneMap[itemId] = devCompleted;
+      await saveChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId, localDoneMap);
+      if (devCompleted && designerMap[itemId]) {
+        delete designerMap[itemId].rejectReason;
+        await saveChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId, designerMap);
+      }
+      const { state } = await loadDeveloperViewState();
+      const toastMessage = devCompleted ? "\u5DF2\u6807\u4E3A\u6539\u5B8C\uFF0C\u6B63\u5728\u81EA\u52A8\u540C\u6B65" : "\u5DF2\u6062\u590D\u4E3A\u5F85\u6539";
+      figma.ui.postMessage({
+        type: "DEV_STATE_UPDATED",
+        state,
+        syncChannelId,
+        toastMessage,
+        undoAction: { undoId },
+        triggerAutoUpload: true
+      });
+      return;
+    }
+    if (msg.type === "TOGGLE_DEV_GROUP_DONE") {
+      const itemIds = Array.isArray(msg.itemIds) ? msg.itemIds : [];
+      const devCompleted = Boolean(msg.devCompleted);
+      if (itemIds.length === 0) return;
+      const syncChannelId = getSyncChannelId();
+      const localDoneMap = await loadChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+      const localQMap = await loadChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId);
+      const designerMap = await loadChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId);
+      const undoId = `DEV_UNDO_${Date.now()}`;
+      devUndoStack.push({
+        undoId,
+        prevDoneMapJson: JSON.stringify(localDoneMap),
+        prevQuestionMapJson: JSON.stringify(localQMap),
+        prevDesignerMapJson: JSON.stringify(designerMap)
+      });
+      if (devUndoStack.length > 15) devUndoStack.shift();
+      let designerChanged = false;
+      for (const id of itemIds) {
+        localDoneMap[id] = devCompleted;
+        if (devCompleted && ((_a = designerMap[id]) == null ? void 0 : _a.rejectReason)) {
+          delete designerMap[id].rejectReason;
+          designerChanged = true;
+        }
+      }
+      await saveChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId, localDoneMap);
+      if (designerChanged) {
+        await saveChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId, designerMap);
+      }
+      const { state } = await loadDeveloperViewState();
+      const toastMessage = devCompleted ? `\u6574\u7EC4\u5DF2\u6807\u4E3A\u6539\u5B8C (${itemIds.length}\u9879)` : `\u6574\u7EC4\u5DF2\u6062\u590D\u5F85\u6539 (${itemIds.length}\u9879)`;
+      figma.ui.postMessage({
+        type: "DEV_STATE_UPDATED",
+        state,
+        syncChannelId,
+        toastMessage,
+        undoAction: { undoId },
+        triggerAutoUpload: true
+      });
+      return;
+    }
+    if (msg.type === "SET_DEV_QUESTION") {
+      const itemId = String(msg.itemId || "");
+      const question = String(msg.question || "").trim();
+      if (!itemId) return;
+      const syncChannelId = getSyncChannelId();
+      const localDoneMap = await loadChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+      const localQMap = await loadChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId);
+      const designerMap = await loadChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId);
+      const undoId = `DEV_UNDO_${Date.now()}`;
+      devUndoStack.push({
+        undoId,
+        prevDoneMapJson: JSON.stringify(localDoneMap),
+        prevQuestionMapJson: JSON.stringify(localQMap),
+        prevDesignerMapJson: JSON.stringify(designerMap)
+      });
+      if (devUndoStack.length > 15) devUndoStack.shift();
+      if (question) {
+        localQMap[itemId] = question;
+      } else {
+        delete localQMap[itemId];
+      }
+      await saveChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId, localQMap);
+      const { state } = await loadDeveloperViewState();
+      const toastMessage = question ? "\u7591\u95EE\u5DF2\u8BB0\u5F55\u5E76\u540C\u6B65\u7ED9\u8BBE\u8BA1\u5E08" : "\u5DF2\u6E05\u9664\u7591\u95EE\u7559\u8A00";
+      figma.ui.postMessage({
+        type: "DEV_STATE_UPDATED",
+        state,
+        syncChannelId,
+        toastMessage,
+        undoAction: { undoId },
+        triggerAutoUpload: true
+      });
+      return;
+    }
+    if (msg.type === "UNDO_DEV_ACTION") {
+      const undoId = String(msg.undoId || "");
+      const idx = undoId ? devUndoStack.findIndex((u) => u.undoId === undoId) : devUndoStack.length - 1;
+      if (idx === -1) return;
+      const [rec] = devUndoStack.splice(idx, 1);
+      const syncChannelId = getSyncChannelId();
+      try {
+        const doneMap = JSON.parse(rec.prevDoneMapJson);
+        const qMap = JSON.parse(rec.prevQuestionMapJson);
+        const dMap = JSON.parse(rec.prevDesignerMapJson);
+        await saveChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId, doneMap);
+        await saveChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId, qMap);
+        await saveChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId, dMap);
+      } catch (_e) {
+      }
       const { state } = await loadDeveloperViewState();
       figma.ui.postMessage({
         type: "DEV_STATE_UPDATED",
         state,
-        syncChannelId
+        syncChannelId,
+        toastMessage: "\u5DF2\u64A4\u56DE\u4E0A\u4E00\u6B65\u64CD\u4F5C",
+        triggerAutoUpload: true
+      });
+      return;
+    }
+    if (msg.type === "APPLY_DESIGNER_SYNC_PAYLOAD") {
+      const payload = msg.payload;
+      if (!payload || !Array.isArray(payload.items)) return;
+      const syncChannelId = getSyncChannelId();
+      const designerMap = await loadChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId);
+      const localDoneMap = await loadChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+      if (Array.isArray(payload.followUpItems) || Array.isArray(payload.logItems)) {
+        const existingFeed = await loadChannelMap(LOCAL_DESIGNER_FEED_STORAGE_KEY, syncChannelId);
+        const existingTs = Number(existingFeed == null ? void 0 : existingFeed.updatedAt) || 0;
+        const incomingTs = Number(payload.sentAt) || Date.now();
+        if (incomingTs >= existingTs) {
+          await saveChannelMap(LOCAL_DESIGNER_FEED_STORAGE_KEY, syncChannelId, {
+            updatedAt: incomingTs,
+            followUpItems: Array.isArray(payload.followUpItems) ? payload.followUpItems : [],
+            logItems: Array.isArray(payload.logItems) ? payload.logItems : []
+          });
+        }
+      }
+      let rejectedCount = 0;
+      let acceptedCount = 0;
+      for (const sItem of payload.items) {
+        if (!sItem || !sItem.id) continue;
+        designerMap[sItem.id] = sItem;
+        if (sItem.completed) {
+          acceptedCount++;
+        } else if (sItem.rejectReason && !sItem.devCompleted) {
+          if (localDoneMap[sItem.id]) {
+            localDoneMap[sItem.id] = false;
+            rejectedCount++;
+          }
+        }
+      }
+      await saveChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId, designerMap);
+      await saveChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId, localDoneMap);
+      const { state } = await loadDeveloperViewState();
+      const parts = [];
+      if (rejectedCount > 0) parts.push(`${rejectedCount} \u9879\u88AB\u9000\u56DE\u91CD\u6539`);
+      if (acceptedCount > 0) parts.push(`\u7D2F\u8BA1 ${acceptedCount} \u9879\u5DF2\u9A8C\u6536`);
+      const toastMessage = msg.silent ? "" : parts.length > 0 ? `\u5DF2\u540C\u6B65\u8BBE\u8BA1\u5E08\u6700\u65B0\u72B6\u6001\uFF08${parts.join("\uFF0C")}\uFF09` : "\u5DF2\u540C\u6B65\u6700\u65B0\u72B6\u6001";
+      figma.ui.postMessage({
+        type: "DEV_DESIGNER_SYNC_APPLIED",
+        state,
+        syncChannelId,
+        toastMessage
       });
       return;
     }
     if (msg.type === "LOCATE_NODE") {
       const nodeId = String(msg.nodeId || "");
       if (!nodeId) return;
-      const node = await figma.getNodeByIdAsync(nodeId);
-      if (!node || node.removed || !("visible" in node)) {
-        figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
-        return;
+      try {
+        const node = await figma.getNodeByIdAsync(nodeId);
+        if (!node || node.removed || !("visible" in node)) {
+          figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
+          return;
+        }
+        const owningPage = findOwningPage(node);
+        if (owningPage && owningPage.id !== figma.currentPage.id) {
+          await figma.setCurrentPageAsync(owningPage);
+        }
+        try {
+          figma.currentPage.selection = [node];
+        } catch (_selErr) {
+        }
+        figma.viewport.scrollAndZoomIntoView([node]);
+      } catch (_e) {
+        figma.notify("\u65E0\u6CD5\u5B9A\u4F4D\u8BE5\u56FE\u5C42\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664");
       }
-      const owningPage = findOwningPage(node);
-      if (owningPage && owningPage.id !== figma.currentPage.id) {
-        await figma.setCurrentPageAsync(owningPage);
-      }
-      figma.currentPage.selection = [node];
-      figma.viewport.scrollAndZoomIntoView([node]);
       return;
     }
     if (msg.type === "SET_MINI_MODE") {
