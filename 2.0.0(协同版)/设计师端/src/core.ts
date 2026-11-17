@@ -3126,6 +3126,53 @@ export function extractCleanDescriptionFromAnnotation(rawText: string): string {
 }
 
 /**
+ * 识别画布上的原生 Annotation 是否属于本插件打出的标（跨版本升级/孤立标注自动找回依据）：
+ * - 命中插件专属分类（「开发_待修改」或「前端已改_待验收」）
+ * - 或备注首尾带有本插件标准时间戳（如 `26.11.17 12:30` / `2026-11-17 12:30`）
+ */
+export function parsePluginCanvasAnnotation(
+  rawText: string,
+  categoryId?: string,
+  pluginCategoryStageMap?: Map<string, 'todo' | 'verify'>
+): {
+  matched: boolean;
+  stage: 'todo' | 'verify';
+  cleanDesc: string;
+  timestamp: string;
+} {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) {
+    return { matched: false, stage: 'todo', cleanDesc: '', timestamp: '' };
+  }
+
+  let matchedByCategory = false;
+  let stage: 'todo' | 'verify' = 'todo';
+  if (categoryId && pluginCategoryStageMap && pluginCategoryStageMap.has(categoryId)) {
+    matchedByCategory = true;
+    stage = pluginCategoryStageMap.get(categoryId)!;
+  }
+
+  const prefixRegex = /^((?:\d{4}|\d{2})[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2})(?:\s*[·\-｜|]\s*|\s+)/;
+  const suffixRegex = /(?:\s*(?:[·\-｜|]\s*)?|\s+)((?:\d{4}|\d{2})[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2})$/;
+  const prefixMatch = trimmed.match(prefixRegex);
+  const suffixMatch = trimmed.match(suffixRegex);
+  const matchedByTimestamp = Boolean(prefixMatch || suffixMatch);
+
+  if (!matchedByCategory && !matchedByTimestamp) {
+    return { matched: false, stage: 'todo', cleanDesc: '', timestamp: '' };
+  }
+
+  const rawTs = (suffixMatch && suffixMatch[1]) || (prefixMatch && prefixMatch[1]) || '';
+  const cleanDesc = extractCleanDescriptionFromAnnotation(trimmed) || trimmed;
+  return {
+    matched: true,
+    stage,
+    cleanDesc,
+    timestamp: rawTs ? formatShortTimestamp(rawTs) : formatTimestampToMinute(Date.now()),
+  };
+}
+
+/**
  * 从用户的「手动打标」或「手动改字」中自动分析并学习用户的个人语言习惯
  */
 export function learnFromUserPhrase(

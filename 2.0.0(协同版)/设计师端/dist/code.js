@@ -1759,6 +1759,34 @@
     const suffixRegex = /\s*(?:[·\-｜|]\s*)?(?:\d{4}|\d{2})[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2}$/;
     return trimmed.replace(prefixRegex, "").replace(suffixRegex, "").trim();
   }
+  function parsePluginCanvasAnnotation(rawText, categoryId, pluginCategoryStageMap) {
+    const trimmed = String(rawText || "").trim();
+    if (!trimmed) {
+      return { matched: false, stage: "todo", cleanDesc: "", timestamp: "" };
+    }
+    let matchedByCategory = false;
+    let stage = "todo";
+    if (categoryId && pluginCategoryStageMap && pluginCategoryStageMap.has(categoryId)) {
+      matchedByCategory = true;
+      stage = pluginCategoryStageMap.get(categoryId);
+    }
+    const prefixRegex = /^((?:\d{4}|\d{2})[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2})(?:\s*[·\-｜|]\s*|\s+)/;
+    const suffixRegex = /(?:\s*(?:[·\-｜|]\s*)?|\s+)((?:\d{4}|\d{2})[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2})$/;
+    const prefixMatch = trimmed.match(prefixRegex);
+    const suffixMatch = trimmed.match(suffixRegex);
+    const matchedByTimestamp = Boolean(prefixMatch || suffixMatch);
+    if (!matchedByCategory && !matchedByTimestamp) {
+      return { matched: false, stage: "todo", cleanDesc: "", timestamp: "" };
+    }
+    const rawTs = suffixMatch && suffixMatch[1] || prefixMatch && prefixMatch[1] || "";
+    const cleanDesc = extractCleanDescriptionFromAnnotation(trimmed) || trimmed;
+    return {
+      matched: true,
+      stage,
+      cleanDesc,
+      timestamp: rawTs ? formatShortTimestamp(rawTs) : formatTimestampToMinute(Date.now())
+    };
+  }
   function learnFromUserPhrase(memory, userPhrase, previousAutoPhrase) {
     const next = {
       prefixReplacements: __spreadValues({}, (memory == null ? void 0 : memory.prefixReplacements) || {}),
@@ -2567,16 +2595,27 @@
     }
     return result;
   }
-  async function setNodeAnnotationSafe(nodeId, labelText, explicitPropertyTypes, categoryHint, annotationStage = "todo") {
-    const node = await figma.getNodeByIdAsync(nodeId);
-    if (!node || node.removed) return false;
+  function findAnnotationHostNode(node) {
     let target = node;
     while (target && target.type !== "PAGE" && target.type !== "DOCUMENT") {
       if ("annotations" in target) {
-        break;
+        return target;
       }
       target = target.parent;
     }
+    return null;
+  }
+  async function resolveAnnotationTargetNode(nodeId) {
+    try {
+      const node = await figma.getNodeByIdAsync(nodeId);
+      if (!node || node.removed) return null;
+      return findAnnotationHostNode(node);
+    } catch (_e) {
+      return null;
+    }
+  }
+  async function setNodeAnnotationSafe(nodeId, labelText, explicitPropertyTypes, categoryHint, annotationStage = "todo") {
+    const target = await resolveAnnotationTargetNode(nodeId);
     if (!target || !("annotations" in target)) {
       return false;
     }
@@ -2738,6 +2777,144 @@
       firstNodeName: cleanName
     };
   }
+  function findOwningModuleForNode(node, owningScreen) {
+    if (!owningScreen) return null;
+    let curr = node;
+    while (curr && curr.parent && curr.parent.id !== owningScreen.id) {
+      curr = curr.parent;
+    }
+    if (curr && curr.id !== owningScreen.id && "visible" in curr) {
+      return curr;
+    }
+    return owningScreen;
+  }
+  async function buildPluginAnnotationCategoryStageMap() {
+    const stageMap = /* @__PURE__ */ new Map();
+    try {
+      const annsApi = figma.annotations;
+      if (!annsApi || typeof annsApi.getAnnotationCategoriesAsync !== "function") {
+        return stageMap;
+      }
+      const categories = await annsApi.getAnnotationCategoriesAsync();
+      if (!Array.isArray(categories)) return stageMap;
+      for (const c of categories) {
+        if (!c || !c.id || typeof c.label !== "string") continue;
+        const lbl = c.label.trim();
+        if (lbl === VERIFY_ANNOTATION_CATEGORY_LABEL || lbl.includes("\u5F85\u9A8C\u6536")) {
+          stageMap.set(c.id, "verify");
+        } else if (lbl === TARGET_ANNOTATION_CATEGORY_LABEL || lbl.includes("\u5F00\u53D1") && lbl.includes("\u5F85\u4FEE\u6539")) {
+          stageMap.set(c.id, "todo");
+        }
+      }
+    } catch (_e) {
+    }
+    return stageMap;
+  }
+  async function recoverCanvasAnnotationsIntoState(state, recentlyCompletedGuardMs = 15e3) {
+    const nowMs = Date.now();
+    const catStageMap = await buildPluginAnnotationCategoryStageMap();
+    const activeTargetIds = /* @__PURE__ */ new Set();
+    const recentCompletedIds = /* @__PURE__ */ new Set();
+    const completedByTargetId = /* @__PURE__ */ new Map();
+    for (const item of state.followUpItems) {
+      if (!item || !item.targetNodeId) continue;
+      if (!item.completed) {
+        activeTargetIds.add(item.targetNodeId);
+        const host = await resolveAnnotationTargetNode(item.targetNodeId);
+        if (host && host.id) {
+          activeTargetIds.add(host.id);
+        }
+      } else {
+        if (item.completedAt && nowMs - item.completedAt < recentlyCompletedGuardMs) {
+          recentCompletedIds.add(item.targetNodeId);
+        }
+        if (!completedByTargetId.has(item.targetNodeId)) {
+          completedByTargetId.set(item.targetNodeId, item);
+        }
+      }
+    }
+    let recoveredCount = 0;
+    let scannedNodes = 0;
+    for (const page of figma.root.children) {
+      let pageChildren = [];
+      try {
+        pageChildren = page.children || [];
+      } catch (_unloadedPageErr) {
+        continue;
+      }
+      if (!Array.isArray(pageChildren) || pageChildren.length === 0) continue;
+      const stack = [...pageChildren];
+      while (stack.length > 0) {
+        if (isAnalyzing) return recoveredCount > 0;
+        const node = stack.pop();
+        if (!node || node.removed) continue;
+        scannedNodes++;
+        if (scannedNodes % 150 === 0) {
+          await yieldToHost();
+        }
+        if ("annotations" in node) {
+          try {
+            const anns = node.annotations;
+            if (Array.isArray(anns) && anns.length > 0) {
+              let matchedInfo = null;
+              for (const ann of anns) {
+                const rawText = String((ann == null ? void 0 : ann.label) || (ann == null ? void 0 : ann.labelMarkdown) || "").trim();
+                if (!rawText) continue;
+                const parsed = parsePluginCanvasAnnotation(rawText, ann == null ? void 0 : ann.categoryId, catStageMap);
+                if (parsed.matched) {
+                  matchedInfo = parsed;
+                  break;
+                }
+              }
+              if (matchedInfo && matchedInfo.matched && !activeTargetIds.has(node.id) && !recentCompletedIds.has(node.id)) {
+                activeTargetIds.add(node.id);
+                const existingCompleted = completedByTargetId.get(node.id);
+                if (existingCompleted) {
+                  existingCompleted.completed = false;
+                  existingCompleted.completedAt = void 0;
+                  existingCompleted.devCompleted = matchedInfo.stage === "verify";
+                  existingCompleted.description = matchedInfo.cleanDesc || existingCompleted.description;
+                  existingCompleted.timestamp = matchedInfo.timestamp || existingCompleted.timestamp;
+                  syncCompletedItemToLogs(state, existingCompleted);
+                  recoveredCount++;
+                } else {
+                  const owningScreen = findOwningScreen(node);
+                  const owningModule = findOwningModuleForNode(node, owningScreen);
+                  const cleanTargetName = cleanNaturalLayerName(node) || "\u7EC4\u4EF6\u5143\u7D20";
+                  const cleanModName = owningModule ? cleanNaturalLayerName(owningModule) || owningModule.name || cleanTargetName : cleanTargetName;
+                  const recId = `RECOVER_${node.id}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+                  state.followUpItems.unshift({
+                    id: recId,
+                    targetNodeId: node.id,
+                    targetNodeName: cleanTargetName,
+                    screenId: owningScreen ? owningScreen.id : page.id,
+                    screenName: owningScreen ? owningScreen.name || "\u672A\u547D\u540D\u753B\u677F" : page.name,
+                    pageName: page.name,
+                    moduleId: owningModule ? owningModule.id : node.id,
+                    moduleName: cleanModName,
+                    description: matchedInfo.cleanDesc,
+                    timestamp: matchedInfo.timestamp,
+                    createdAt: nowMs,
+                    completed: false,
+                    devCompleted: matchedInfo.stage === "verify"
+                  });
+                  recoveredCount++;
+                }
+              }
+            }
+          } catch (_annErr) {
+          }
+        }
+        if ("children" in node && Array.isArray(node.children)) {
+          const children = node.children;
+          for (let idx = children.length - 1; idx >= 0; idx--) {
+            stack.push(children[idx]);
+          }
+        }
+      }
+    }
+    return recoveredCount > 0;
+  }
   async function syncFollowUpWithCanvasAnnotations(state) {
     let changed = false;
     const nowMs = Date.now();
@@ -2756,12 +2933,12 @@
         changed = true;
         continue;
       }
-      let target = node;
-      while (target && target.type !== "PAGE" && target.type !== "DOCUMENT") {
-        if ("annotations" in target) break;
-        target = target.parent;
-      }
+      const target = findAnnotationHostNode(node);
       if (target && "annotations" in target) {
+        if (target.id && item.targetNodeId !== target.id) {
+          item.targetNodeId = target.id;
+          changed = true;
+        }
         const anns = target.annotations;
         const hasValidNote = Array.isArray(anns) && anns.length > 0 && anns.some((a) => String((a == null ? void 0 : a.label) || (a == null ? void 0 : a.labelMarkdown) || "").trim() !== "");
         if (!hasValidNote) {
@@ -2827,10 +3004,17 @@
           await mergePendingItemsIntoBaseline(cleanupRes.expiredPendingItems);
         }
         if (isAnalyzing) return;
-        const changed = await syncFollowUpWithCanvasAnnotations(state);
-        if (changed && !isAnalyzing) {
-          saveGlobalTagState(state);
-          figma.ui.postMessage({ type: "STATE_UPDATED", state });
+        const latestState = loadGlobalTagState();
+        const syncChanged = await syncFollowUpWithCanvasAnnotations(latestState);
+        if (isAnalyzing) return;
+        const recoverChanged = await recoverCanvasAnnotationsIntoState(latestState);
+        if ((syncChanged || recoverChanged) && !isAnalyzing) {
+          saveGlobalTagState(latestState);
+          figma.ui.postMessage({
+            type: "STATE_UPDATED",
+            state: latestState,
+            designerSyncPayload: buildDesignerSyncPayload(latestState, syncChannelId)
+          });
         }
       } catch (_e) {
       }
@@ -3166,31 +3350,51 @@
       const allSameTargetNode = !forceModuleSummary && itemsInGroup.every((i) => i.targetNodeId === first.targetNodeId);
       const finalTargetId = allSameTargetNode ? first.targetNodeId : first.moduleId || first.targetNodeId;
       const finalTargetName = allSameTargetNode ? first.targetNodeName : first.moduleName || first.targetNodeName;
+      let effectiveTargetId = finalTargetId;
+      let effectiveTargetName = finalTargetName;
+      const primaryHost = await resolveAnnotationTargetNode(finalTargetId);
+      if (primaryHost && primaryHost.id) {
+        effectiveTargetId = primaryHost.id;
+        effectiveTargetName = cleanNaturalLayerName(primaryHost) || finalTargetName;
+      } else if (finalTargetId !== first.targetNodeId) {
+        const fallbackHost = await resolveAnnotationTargetNode(first.targetNodeId);
+        if (fallbackHost && fallbackHost.id) {
+          effectiveTargetId = fallbackHost.id;
+          effectiveTargetName = cleanNaturalLayerName(fallbackHost) || first.targetNodeName;
+        }
+      }
       const propTypes = resolveAnnotationPropertiesForTag(itemsInGroup);
-      const rawNewDesc = itemsInGroup.length >= 2 || forceModuleSummary ? buildModuleSummaryDescription(finalTargetName, itemsInGroup) : first.description;
+      const rawNewDesc = itemsInGroup.length >= 2 || forceModuleSummary ? buildModuleSummaryDescription(effectiveTargetName, itemsInGroup) : first.description;
       const existingActiveFollowUpIdx = state.followUpItems.findIndex(
-        (f) => !f.completed && f.targetNodeId === finalTargetId
+        (f) => !f.completed && f.targetNodeId === effectiveTargetId
       );
-      const canvasStillHasNote = existingActiveFollowUpIdx !== -1 ? await nodeStillHasAnnotationOnCanvas(finalTargetId) : false;
+      const canvasStillHasNote = existingActiveFollowUpIdx !== -1 ? await nodeStillHasAnnotationOnCanvas(effectiveTargetId) : false;
       if (existingActiveFollowUpIdx !== -1 && canvasStillHasNote) {
         const existingFollowUp = state.followUpItems[existingActiveFollowUpIdx];
         const mergedDesc = mergeAnnotationDescriptions(
           existingFollowUp.description,
           rawNewDesc,
-          finalTargetName
+          effectiveTargetName
         );
         const labelText = formatAnnotationLabel(nowFormatted, mergedDesc);
         const ok = await setNodeAnnotationSafe(
-          finalTargetId,
+          effectiveTargetId,
           labelText,
           propTypes,
           itemsInGroup.length === 1 ? first.category : void 0
         );
-        if (!ok && finalTargetId !== first.targetNodeId) {
-          await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+        if (!ok && effectiveTargetId !== first.targetNodeId) {
+          const fbHost = await resolveAnnotationTargetNode(first.targetNodeId);
+          const fbOk = await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+          if (fbOk && fbHost && fbHost.id) {
+            effectiveTargetId = fbHost.id;
+            effectiveTargetName = cleanNaturalLayerName(fbHost) || first.targetNodeName;
+          }
         }
         state.followUpItems.splice(existingActiveFollowUpIdx, 1);
         const updatedFollowUp = __spreadProps(__spreadValues({}, existingFollowUp), {
+          targetNodeId: effectiveTargetId,
+          targetNodeName: effectiveTargetName,
           description: mergedDesc,
           timestamp: nowFormatted,
           createdAt: nowMs,
@@ -3203,27 +3407,32 @@
       } else {
         const labelText = formatAnnotationLabel(nowFormatted, rawNewDesc);
         const ok = await setNodeAnnotationSafe(
-          finalTargetId,
+          effectiveTargetId,
           labelText,
           propTypes,
           itemsInGroup.length === 1 ? first.category : void 0
         );
-        if (!ok && finalTargetId !== first.targetNodeId) {
-          await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+        if (!ok && effectiveTargetId !== first.targetNodeId) {
+          const fbHost = await resolveAnnotationTargetNode(first.targetNodeId);
+          const fbOk = await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+          if (fbOk && fbHost && fbHost.id) {
+            effectiveTargetId = fbHost.id;
+            effectiveTargetName = cleanNaturalLayerName(fbHost) || first.targetNodeName;
+          }
         }
         const recordId = `REC_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
         state.followUpItems = state.followUpItems.filter(
-          (f) => f.targetNodeId !== finalTargetId || f.completed
+          (f) => f.targetNodeId !== effectiveTargetId || f.completed
         );
         const newFollowUp = {
           id: recordId,
-          targetNodeId: finalTargetId,
-          targetNodeName: finalTargetName,
+          targetNodeId: effectiveTargetId,
+          targetNodeName: effectiveTargetName,
           screenId: first.screenId,
           screenName: first.screenName,
           pageName: first.pageName,
-          moduleId: first.moduleId || finalTargetId,
-          moduleName: first.moduleName || finalTargetName,
+          moduleId: first.moduleId || effectiveTargetId,
+          moduleName: first.moduleName || effectiveTargetName,
           category: itemsInGroup.length === 1 ? first.category : void 0,
           description: rawNewDesc,
           timestamp: nowFormatted,
@@ -3378,10 +3587,16 @@
     }
     if (msg.type === "SYNC_FOLLOWUP_STATUS") {
       const state = loadGlobalTagState();
-      const changed = await syncFollowUpWithCanvasAnnotations(state);
-      if (changed) {
+      const syncChanged = await syncFollowUpWithCanvasAnnotations(state);
+      const recoverChanged = await recoverCanvasAnnotationsIntoState(state);
+      if (syncChanged || recoverChanged) {
         saveGlobalTagState(state);
-        figma.ui.postMessage({ type: "STATE_UPDATED", state });
+        const channelId = ensureSyncChannelId();
+        figma.ui.postMessage({
+          type: "STATE_UPDATED",
+          state,
+          designerSyncPayload: buildDesignerSyncPayload(state, channelId)
+        });
       }
       return;
     }

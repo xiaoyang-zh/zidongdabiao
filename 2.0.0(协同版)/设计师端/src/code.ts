@@ -38,6 +38,7 @@ import {
   formatShortTimestamp,
   formatAnnotationLabel,
   extractCleanDescriptionFromAnnotation,
+  parsePluginCanvasAnnotation,
   mergeAnnotationDescriptions,
   isComponentLibraryScreen,
   getItemIgnoreSignature,
@@ -895,6 +896,27 @@ function filterSupportedPropertiesForNode(target: any, propTypes: string[]): str
   return result;
 }
 
+function findAnnotationHostNode(node: BaseNode | null): any {
+  let target: any = node;
+  while (target && target.type !== 'PAGE' && target.type !== 'DOCUMENT') {
+    if ('annotations' in target) {
+      return target;
+    }
+    target = target.parent;
+  }
+  return null;
+}
+
+async function resolveAnnotationTargetNode(nodeId: string): Promise<any> {
+  try {
+    const node = await figma.getNodeByIdAsync(nodeId);
+    if (!node || (node as any).removed) return null;
+    return findAnnotationHostNode(node);
+  } catch (_e) {
+    return null;
+  }
+}
+
 async function setNodeAnnotationSafe(
   nodeId: string,
   labelText: string | null,
@@ -902,17 +924,7 @@ async function setNodeAnnotationSafe(
   categoryHint?: string,
   annotationStage: 'todo' | 'verify' = 'todo'
 ): Promise<boolean> {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!node || (node as any).removed) return false;
-
-  let target: any = node;
-  while (target && target.type !== 'PAGE' && target.type !== 'DOCUMENT') {
-    if ('annotations' in target) {
-      break;
-    }
-    target = target.parent;
-  }
-
+  const target = await resolveAnnotationTargetNode(nodeId);
   if (!target || !('annotations' in target)) {
     return false;
   }
@@ -1109,6 +1121,169 @@ function getSelectionSummaryForMini(): {
   };
 }
 
+function findOwningModuleForNode(node: BaseNode, owningScreen: SceneNode | null): SceneNode | null {
+  if (!owningScreen) return null;
+  let curr: BaseNode | null = node;
+  while (curr && curr.parent && curr.parent.id !== owningScreen.id) {
+    curr = curr.parent;
+  }
+  if (curr && curr.id !== owningScreen.id && 'visible' in curr) {
+    return curr as SceneNode;
+  }
+  return owningScreen;
+}
+
+async function buildPluginAnnotationCategoryStageMap(): Promise<Map<string, 'todo' | 'verify'>> {
+  const stageMap = new Map<string, 'todo' | 'verify'>();
+  try {
+    const annsApi = (figma as any).annotations;
+    if (!annsApi || typeof annsApi.getAnnotationCategoriesAsync !== 'function') {
+      return stageMap;
+    }
+    const categories = await annsApi.getAnnotationCategoriesAsync();
+    if (!Array.isArray(categories)) return stageMap;
+    for (const c of categories) {
+      if (!c || !c.id || typeof c.label !== 'string') continue;
+      const lbl = c.label.trim();
+      if (lbl === VERIFY_ANNOTATION_CATEGORY_LABEL || lbl.includes('待验收')) {
+        stageMap.set(c.id, 'verify');
+      } else if (lbl === TARGET_ANNOTATION_CATEGORY_LABEL || (lbl.includes('开发') && lbl.includes('待修改'))) {
+        stageMap.set(c.id, 'todo');
+      }
+    }
+  } catch (_e) {}
+  return stageMap;
+}
+
+/**
+ * 找回画布上仍挂着本插件标注但「跟进」列表缺失的记录（如旧版 1.2.0 打的标、跨版本升级或误清理记录）。
+ * 仅遍历当前页及内存中已加载页面，分片让出主线程，避免大模型文件卡顿。
+ */
+async function recoverCanvasAnnotationsIntoState(
+  state: PageTagState,
+  recentlyCompletedGuardMs: number = 15000
+): Promise<boolean> {
+  const nowMs = Date.now();
+  const catStageMap = await buildPluginAnnotationCategoryStageMap();
+
+  const activeTargetIds = new Set<string>();
+  const recentCompletedIds = new Set<string>();
+  const completedByTargetId = new Map<string, FollowUpItem>();
+
+  for (const item of state.followUpItems) {
+    if (!item || !item.targetNodeId) continue;
+    if (!item.completed) {
+      activeTargetIds.add(item.targetNodeId);
+      const host = await resolveAnnotationTargetNode(item.targetNodeId);
+      if (host && host.id) {
+        activeTargetIds.add(host.id);
+      }
+    } else {
+      if (item.completedAt && nowMs - item.completedAt < recentlyCompletedGuardMs) {
+        recentCompletedIds.add(item.targetNodeId);
+      }
+      if (!completedByTargetId.has(item.targetNodeId)) {
+        completedByTargetId.set(item.targetNodeId, item);
+      }
+    }
+  }
+
+  let recoveredCount = 0;
+  let scannedNodes = 0;
+
+  for (const page of figma.root.children) {
+    let pageChildren: readonly SceneNode[] = [];
+    try {
+      pageChildren = (page as any).children || [];
+    } catch (_unloadedPageErr) {
+      continue;
+    }
+    if (!Array.isArray(pageChildren) || pageChildren.length === 0) continue;
+
+    const stack: SceneNode[] = [...pageChildren];
+    while (stack.length > 0) {
+      if (isAnalyzing) return recoveredCount > 0;
+      const node = stack.pop()!;
+      if (!node || (node as any).removed) continue;
+
+      scannedNodes++;
+      if (scannedNodes % 150 === 0) {
+        await yieldToHost();
+      }
+
+      if ('annotations' in node) {
+        try {
+          const anns = (node as any).annotations;
+          if (Array.isArray(anns) && anns.length > 0) {
+            let matchedInfo: ReturnType<typeof parsePluginCanvasAnnotation> | null = null;
+            for (const ann of anns) {
+              const rawText = String(ann?.label || ann?.labelMarkdown || '').trim();
+              if (!rawText) continue;
+              const parsed = parsePluginCanvasAnnotation(rawText, ann?.categoryId, catStageMap);
+              if (parsed.matched) {
+                matchedInfo = parsed;
+                break;
+              }
+            }
+
+            if (
+              matchedInfo &&
+              matchedInfo.matched &&
+              !activeTargetIds.has(node.id) &&
+              !recentCompletedIds.has(node.id)
+            ) {
+              activeTargetIds.add(node.id);
+              const existingCompleted = completedByTargetId.get(node.id);
+              if (existingCompleted) {
+                existingCompleted.completed = false;
+                existingCompleted.completedAt = undefined;
+                existingCompleted.devCompleted = matchedInfo.stage === 'verify';
+                existingCompleted.description = matchedInfo.cleanDesc || existingCompleted.description;
+                existingCompleted.timestamp = matchedInfo.timestamp || existingCompleted.timestamp;
+                syncCompletedItemToLogs(state, existingCompleted);
+                recoveredCount++;
+              } else {
+                const owningScreen = findOwningScreen(node);
+                const owningModule = findOwningModuleForNode(node, owningScreen);
+                const cleanTargetName = cleanNaturalLayerName(node) || '组件元素';
+                const cleanModName = owningModule
+                  ? cleanNaturalLayerName(owningModule) || owningModule.name || cleanTargetName
+                  : cleanTargetName;
+                const recId = `RECOVER_${node.id}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+                state.followUpItems.unshift({
+                  id: recId,
+                  targetNodeId: node.id,
+                  targetNodeName: cleanTargetName,
+                  screenId: owningScreen ? owningScreen.id : page.id,
+                  screenName: owningScreen ? owningScreen.name || '未命名画板' : page.name,
+                  pageName: page.name,
+                  moduleId: owningModule ? owningModule.id : node.id,
+                  moduleName: cleanModName,
+                  description: matchedInfo.cleanDesc,
+                  timestamp: matchedInfo.timestamp,
+                  createdAt: nowMs,
+                  completed: false,
+                  devCompleted: matchedInfo.stage === 'verify',
+                });
+                recoveredCount++;
+              }
+            }
+          }
+        } catch (_annErr) {}
+      }
+
+      if ('children' in node && Array.isArray((node as any).children)) {
+        const children = (node as any).children;
+        for (let idx = children.length - 1; idx >= 0; idx--) {
+          stack.push(children[idx]);
+        }
+      }
+    }
+  }
+
+  return recoveredCount > 0;
+}
+
 /**
  * 任务七.2：当切换到【开发跟进】或点击刷新时，自动校验跟进列表中各条记录对应的画布节点备注是否仍存在；
  * 若已在 Figma 画布上手工删除了该备注，自动将该条跟进记录标记为已完成（打勾）。
@@ -1133,13 +1308,12 @@ async function syncFollowUpWithCanvasAnnotations(state: PageTagState): Promise<b
       continue;
     }
 
-    let target: any = node;
-    while (target && target.type !== 'PAGE' && target.type !== 'DOCUMENT') {
-      if ('annotations' in target) break;
-      target = target.parent;
-    }
-
+    const target = findAnnotationHostNode(node);
     if (target && 'annotations' in target) {
+      if (target.id && item.targetNodeId !== target.id) {
+        item.targetNodeId = target.id;
+        changed = true;
+      }
       const anns = target.annotations;
       const hasValidNote =
         Array.isArray(anns) &&
@@ -1225,7 +1399,7 @@ async function sendInitialStateToUI() {
     selectionSummary: getSelectionSummaryForMini(),
   });
 
-  // 3. 将过期清理合入与跟进状态后台校验放到首屏渲染之后分片异步执行
+  // 3. 将过期清理合入、画布现存标注校验与旧版丢失标注找回放到首屏渲染之后分片异步执行
   setTimeout(async () => {
     try {
       if (isAnalyzing) return;
@@ -1233,10 +1407,17 @@ async function sendInitialStateToUI() {
         await mergePendingItemsIntoBaseline(cleanupRes.expiredPendingItems);
       }
       if (isAnalyzing) return;
-      const changed = await syncFollowUpWithCanvasAnnotations(state);
-      if (changed && !isAnalyzing) {
-        saveGlobalTagState(state);
-        figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+      const latestState = loadGlobalTagState();
+      const syncChanged = await syncFollowUpWithCanvasAnnotations(latestState);
+      if (isAnalyzing) return;
+      const recoverChanged = await recoverCanvasAnnotationsIntoState(latestState);
+      if ((syncChanged || recoverChanged) && !isAnalyzing) {
+        saveGlobalTagState(latestState);
+        figma.ui.postMessage({
+          type: 'STATE_UPDATED',
+          state: latestState,
+          designerSyncPayload: buildDesignerSyncPayload(latestState, syncChannelId),
+        });
       }
     } catch (_e) {}
   }, 120);
@@ -1660,19 +1841,33 @@ async function executeTaggingForPendingItems(
       ? first.targetNodeName
       : first.moduleName || first.targetNodeName;
 
+    let effectiveTargetId = finalTargetId;
+    let effectiveTargetName = finalTargetName;
+    const primaryHost = await resolveAnnotationTargetNode(finalTargetId);
+    if (primaryHost && primaryHost.id) {
+      effectiveTargetId = primaryHost.id;
+      effectiveTargetName = cleanNaturalLayerName(primaryHost) || finalTargetName;
+    } else if (finalTargetId !== first.targetNodeId) {
+      const fallbackHost = await resolveAnnotationTargetNode(first.targetNodeId);
+      if (fallbackHost && fallbackHost.id) {
+        effectiveTargetId = fallbackHost.id;
+        effectiveTargetName = cleanNaturalLayerName(fallbackHost) || first.targetNodeName;
+      }
+    }
+
     const propTypes = resolveAnnotationPropertiesForTag(itemsInGroup);
     const rawNewDesc =
       itemsInGroup.length >= 2 || forceModuleSummary
-        ? buildModuleSummaryDescription(finalTargetName, itemsInGroup)
+        ? buildModuleSummaryDescription(effectiveTargetName, itemsInGroup)
         : first.description;
 
     // 任务七.1：检查该节点是否已有未完成的跟进记录且画布备注仍存在 -> 自动合并追加！
     const existingActiveFollowUpIdx = state.followUpItems.findIndex(
-      (f) => !f.completed && f.targetNodeId === finalTargetId
+      (f) => !f.completed && f.targetNodeId === effectiveTargetId
     );
     const canvasStillHasNote =
       existingActiveFollowUpIdx !== -1
-        ? await nodeStillHasAnnotationOnCanvas(finalTargetId)
+        ? await nodeStillHasAnnotationOnCanvas(effectiveTargetId)
         : false;
 
     if (existingActiveFollowUpIdx !== -1 && canvasStillHasNote) {
@@ -1680,24 +1875,31 @@ async function executeTaggingForPendingItems(
       const mergedDesc = mergeAnnotationDescriptions(
         existingFollowUp.description,
         rawNewDesc,
-        finalTargetName
+        effectiveTargetName
       );
       const labelText = formatAnnotationLabel(nowFormatted, mergedDesc);
 
       const ok = await setNodeAnnotationSafe(
-        finalTargetId,
+        effectiveTargetId,
         labelText,
         propTypes,
         itemsInGroup.length === 1 ? first.category : undefined
       );
-      if (!ok && finalTargetId !== first.targetNodeId) {
-        await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+      if (!ok && effectiveTargetId !== first.targetNodeId) {
+        const fbHost = await resolveAnnotationTargetNode(first.targetNodeId);
+        const fbOk = await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+        if (fbOk && fbHost && fbHost.id) {
+          effectiveTargetId = fbHost.id;
+          effectiveTargetName = cleanNaturalLayerName(fbHost) || first.targetNodeName;
+        }
       }
 
       // 更新原跟进记录并移到最前（重新打标后重置前端待验收标记为待改）
       state.followUpItems.splice(existingActiveFollowUpIdx, 1);
       const updatedFollowUp: FollowUpItem = {
         ...existingFollowUp,
+        targetNodeId: effectiveTargetId,
+        targetNodeName: effectiveTargetName,
         description: mergedDesc,
         timestamp: nowFormatted,
         createdAt: nowMs,
@@ -1710,30 +1912,35 @@ async function executeTaggingForPendingItems(
     } else {
       const labelText = formatAnnotationLabel(nowFormatted, rawNewDesc);
       const ok = await setNodeAnnotationSafe(
-        finalTargetId,
+        effectiveTargetId,
         labelText,
         propTypes,
         itemsInGroup.length === 1 ? first.category : undefined
       );
-      if (!ok && finalTargetId !== first.targetNodeId) {
-        await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+      if (!ok && effectiveTargetId !== first.targetNodeId) {
+        const fbHost = await resolveAnnotationTargetNode(first.targetNodeId);
+        const fbOk = await setNodeAnnotationSafe(first.targetNodeId, labelText, propTypes);
+        if (fbOk && fbHost && fbHost.id) {
+          effectiveTargetId = fbHost.id;
+          effectiveTargetName = cleanNaturalLayerName(fbHost) || first.targetNodeName;
+        }
       }
 
       const recordId = `REC_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
 
       state.followUpItems = state.followUpItems.filter(
-        (f) => f.targetNodeId !== finalTargetId || f.completed
+        (f) => f.targetNodeId !== effectiveTargetId || f.completed
       );
 
       const newFollowUp: FollowUpItem = {
         id: recordId,
-        targetNodeId: finalTargetId,
-        targetNodeName: finalTargetName,
+        targetNodeId: effectiveTargetId,
+        targetNodeName: effectiveTargetName,
         screenId: first.screenId,
         screenName: first.screenName,
         pageName: first.pageName,
-        moduleId: first.moduleId || finalTargetId,
-        moduleName: first.moduleName || finalTargetName,
+        moduleId: first.moduleId || effectiveTargetId,
+        moduleName: first.moduleName || effectiveTargetName,
         category: itemsInGroup.length === 1 ? first.category : undefined,
         description: rawNewDesc,
         timestamp: nowFormatted,
@@ -1902,10 +2109,16 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'SYNC_FOLLOWUP_STATUS') {
     const state = loadGlobalTagState();
-    const changed = await syncFollowUpWithCanvasAnnotations(state);
-    if (changed) {
+    const syncChanged = await syncFollowUpWithCanvasAnnotations(state);
+    const recoverChanged = await recoverCanvasAnnotationsIntoState(state);
+    if (syncChanged || recoverChanged) {
       saveGlobalTagState(state);
-      figma.ui.postMessage({ type: 'STATE_UPDATED', state });
+      const channelId = ensureSyncChannelId();
+      figma.ui.postMessage({
+        type: 'STATE_UPDATED',
+        state,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId),
+      });
     }
     return;
   }

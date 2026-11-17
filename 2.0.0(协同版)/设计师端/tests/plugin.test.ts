@@ -13,6 +13,7 @@ import {
   formatShortTimestamp,
   formatAnnotationLabel,
   extractCleanDescriptionFromAnnotation,
+  parsePluginCanvasAnnotation,
   mergeAnnotationDescriptions,
   learnFromUserPhrase,
   applyUserLearnedStyleToText,
@@ -707,5 +708,26 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
     const res = runAutoCleanupOnState(state, now);
     expect(res.cleanedState.logItems).toHaveLength(1);
     expect(res.cleanedState.logItems[0].id).toBe('log-recent-done');
+  });
+
+  it('16. 识别画布上遗留的插件标注（含分类标注与时间戳标注）并过滤无关普通备注', () => {
+    const catMap = new Map<string, 'todo' | 'verify'>([
+      ['cat-todo', 'todo'],
+      ['cat-verify', 'verify'],
+    ]);
+
+    const legacyTimed = parsePluginCanvasAnnotation('按钮文案改为：立即开启  26.11.16 14:20');
+    expect(legacyTimed.matched).toBe(true);
+    expect(legacyTimed.stage).toBe('todo');
+    expect(legacyTimed.cleanDesc).toBe('按钮文案改为：立即开启');
+    expect(legacyTimed.timestamp).toBe('26.11.16 14:20');
+
+    const verifyCat = parsePluginCanvasAnnotation('主按钮圆角改为 12px', 'cat-verify', catMap);
+    expect(verifyCat.matched).toBe(true);
+    expect(verifyCat.stage).toBe('verify');
+    expect(verifyCat.cleanDesc).toBe('主按钮圆角改为 12px');
+
+    const unrelated = parsePluginCanvasAnnotation('设计师临时随手记一句待确认', 'cat-other', catMap);
+    expect(unrelated.matched).toBe(false);
   });
 });
