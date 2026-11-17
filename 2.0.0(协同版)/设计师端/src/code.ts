@@ -935,7 +935,16 @@ async function setNodeAnnotationSafe(
       return true;
     }
 
-    const categoryId = await resolveAnnotationCategoryIdByStage(annotationStage);
+    let existingFallbackCategoryId: string | undefined;
+    try {
+      const prevAnns = target.annotations;
+      if (Array.isArray(prevAnns) && prevAnns.length > 0 && typeof prevAnns[0]?.categoryId === 'string') {
+        existingFallbackCategoryId = prevAnns[0].categoryId;
+      }
+    } catch (_e) {}
+
+    const categoryId =
+      (await resolveAnnotationCategoryIdByStage(annotationStage)) || existingFallbackCategoryId;
 
     // 合并节点已有的挂载属性 + 本次改动对应的挂载属性（图 2「+ 属性」）
     const mergedProps = new Set<string>();
@@ -3051,27 +3060,68 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'EDIT_FOLLOWUP_DESC') {
     const state = loadGlobalTagState();
-    const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
+    const targetNodeId = typeof msg.targetNodeId === 'string' ? msg.targetNodeId : '';
+    const followItem =
+      state.followUpItems.find((i) => i.id === msg.itemId) ||
+      (targetNodeId
+        ? state.followUpItems.find((i) => i.targetNodeId === targetNodeId && !i.completed) ||
+          state.followUpItems.find((i) => i.targetNodeId === targetNodeId)
+        : undefined);
     const newDesc = String(msg.description || '').trim();
-    if (!followItem || !newDesc) return;
-
-    const prevDesc = followItem.description;
-    followItem.description = newDesc;
-
-    const logItem = state.logItems.find((l) => l.id === msg.itemId);
-    if (logItem) {
-      logItem.description = newDesc;
+    if (!newDesc) return;
+    if (!followItem) {
+      figma.notify('未找到对应的跟进记录，请先刷新后重试');
+      figma.ui.postMessage({
+        type: 'STATE_UPDATED',
+        state,
+        toastMessage: '未找到对应的跟进记录，已自动刷新',
+      });
+      return;
     }
 
+    const prevDesc = followItem.description;
     if (!followItem.completed) {
       const updatedLabel = formatAnnotationLabel(followItem.timestamp, newDesc);
-      await setNodeAnnotationSafe(followItem.targetNodeId, updatedLabel);
+      const stage = followItem.devCompleted ? 'verify' : 'todo';
+      const canvasOk = await setNodeAnnotationSafe(
+        followItem.targetNodeId,
+        updatedLabel,
+        undefined,
+        followItem.category,
+        stage
+      );
+      if (!canvasOk) {
+        const failToast = '未能同步到画布备注（该图层可能被锁定或属于组件实例受限子节点）';
+        figma.notify(failToast);
+        figma.ui.postMessage({
+          type: 'STATE_UPDATED',
+          state,
+          toastMessage: failToast,
+        });
+        return;
+      }
+    }
+
+    followItem.description = newDesc;
+
+    const logItem = state.logItems.find((l) => l.id === followItem.id || l.id === msg.itemId);
+    if (logItem) {
+      logItem.description = newDesc;
     }
 
     saveGlobalTagState(state);
     const nextMem = learnFromUserPhrase(loadUserPhraseMemory(), newDesc, prevDesc);
     saveUserPhraseMemory(nextMem);
-    figma.ui.postMessage({ type: 'STATE_UPDATED', state, phraseMemory: nextMem });
+    const channelId = ensureSyncChannelId();
+    const okToast = !followItem.completed ? '已同步更新画布备注' : '已更新记录';
+    figma.notify(okToast);
+    figma.ui.postMessage({
+      type: 'STATE_UPDATED',
+      state,
+      phraseMemory: nextMem,
+      toastMessage: okToast,
+      designerSyncPayload: buildDesignerSyncPayload(state, channelId),
+    });
     return;
   }
 };

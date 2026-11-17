@@ -2615,6 +2615,7 @@
     }
   }
   async function setNodeAnnotationSafe(nodeId, labelText, explicitPropertyTypes, categoryHint, annotationStage = "todo") {
+    var _a;
     const target = await resolveAnnotationTargetNode(nodeId);
     if (!target || !("annotations" in target)) {
       return false;
@@ -2624,7 +2625,15 @@
         target.annotations = [];
         return true;
       }
-      const categoryId = await resolveAnnotationCategoryIdByStage(annotationStage);
+      let existingFallbackCategoryId;
+      try {
+        const prevAnns = target.annotations;
+        if (Array.isArray(prevAnns) && prevAnns.length > 0 && typeof ((_a = prevAnns[0]) == null ? void 0 : _a.categoryId) === "string") {
+          existingFallbackCategoryId = prevAnns[0].categoryId;
+        }
+      } catch (_e) {
+      }
+      const categoryId = await resolveAnnotationCategoryIdByStage(annotationStage) || existingFallbackCategoryId;
       const mergedProps = /* @__PURE__ */ new Set();
       try {
         const existingAnns = target.annotations;
@@ -4398,23 +4407,59 @@
     }
     if (msg.type === "EDIT_FOLLOWUP_DESC") {
       const state = loadGlobalTagState();
-      const followItem = state.followUpItems.find((i) => i.id === msg.itemId);
+      const targetNodeId = typeof msg.targetNodeId === "string" ? msg.targetNodeId : "";
+      const followItem = state.followUpItems.find((i) => i.id === msg.itemId) || (targetNodeId ? state.followUpItems.find((i) => i.targetNodeId === targetNodeId && !i.completed) || state.followUpItems.find((i) => i.targetNodeId === targetNodeId) : void 0);
       const newDesc = String(msg.description || "").trim();
-      if (!followItem || !newDesc) return;
-      const prevDesc = followItem.description;
-      followItem.description = newDesc;
-      const logItem = state.logItems.find((l) => l.id === msg.itemId);
-      if (logItem) {
-        logItem.description = newDesc;
+      if (!newDesc) return;
+      if (!followItem) {
+        figma.notify("\u672A\u627E\u5230\u5BF9\u5E94\u7684\u8DDF\u8FDB\u8BB0\u5F55\uFF0C\u8BF7\u5148\u5237\u65B0\u540E\u91CD\u8BD5");
+        figma.ui.postMessage({
+          type: "STATE_UPDATED",
+          state,
+          toastMessage: "\u672A\u627E\u5230\u5BF9\u5E94\u7684\u8DDF\u8FDB\u8BB0\u5F55\uFF0C\u5DF2\u81EA\u52A8\u5237\u65B0"
+        });
+        return;
       }
+      const prevDesc = followItem.description;
       if (!followItem.completed) {
         const updatedLabel = formatAnnotationLabel(followItem.timestamp, newDesc);
-        await setNodeAnnotationSafe(followItem.targetNodeId, updatedLabel);
+        const stage = followItem.devCompleted ? "verify" : "todo";
+        const canvasOk = await setNodeAnnotationSafe(
+          followItem.targetNodeId,
+          updatedLabel,
+          void 0,
+          followItem.category,
+          stage
+        );
+        if (!canvasOk) {
+          const failToast = "\u672A\u80FD\u540C\u6B65\u5230\u753B\u5E03\u5907\u6CE8\uFF08\u8BE5\u56FE\u5C42\u53EF\u80FD\u88AB\u9501\u5B9A\u6216\u5C5E\u4E8E\u7EC4\u4EF6\u5B9E\u4F8B\u53D7\u9650\u5B50\u8282\u70B9\uFF09";
+          figma.notify(failToast);
+          figma.ui.postMessage({
+            type: "STATE_UPDATED",
+            state,
+            toastMessage: failToast
+          });
+          return;
+        }
+      }
+      followItem.description = newDesc;
+      const logItem = state.logItems.find((l) => l.id === followItem.id || l.id === msg.itemId);
+      if (logItem) {
+        logItem.description = newDesc;
       }
       saveGlobalTagState(state);
       const nextMem = learnFromUserPhrase(loadUserPhraseMemory(), newDesc, prevDesc);
       saveUserPhraseMemory(nextMem);
-      figma.ui.postMessage({ type: "STATE_UPDATED", state, phraseMemory: nextMem });
+      const channelId = ensureSyncChannelId();
+      const okToast = !followItem.completed ? "\u5DF2\u540C\u6B65\u66F4\u65B0\u753B\u5E03\u5907\u6CE8" : "\u5DF2\u66F4\u65B0\u8BB0\u5F55";
+      figma.notify(okToast);
+      figma.ui.postMessage({
+        type: "STATE_UPDATED",
+        state,
+        phraseMemory: nextMem,
+        toastMessage: okToast,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId)
+      });
       return;
     }
   };

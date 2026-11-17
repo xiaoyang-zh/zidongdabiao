@@ -4771,19 +4771,37 @@
           input.focus();
           autoResizeTextarea(input);
           input.oninput = () => autoResizeTextarea(input);
-          input.onblur = () => {
+          let hasCleanedUpEdit = false;
+          const commitEdit = () => {
+            if (hasCleanedUpEdit) return;
+            hasCleanedUpEdit = true;
+            window.removeEventListener('blur', onWindowBlurCommit);
             const val = input.value.trim();
             if (val && val !== item.description) {
               item.description = val;
               parent.postMessage({
-                pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: val }
+                pluginMessage: {
+                  type: 'EDIT_FOLLOWUP_DESC',
+                  itemId: item.id,
+                  targetNodeId: item.targetNodeId,
+                  description: val
+                }
               }, '*');
             }
             descPreview.innerHTML = renderHighlightedDescHtml(item.description);
-            input.replaceWith(descPreview);
+            if (input.parentNode) input.replaceWith(descPreview);
           };
+          const onWindowBlurCommit = () => {
+            if (document.activeElement === input) {
+              input.blur();
+            } else {
+              commitEdit();
+            }
+          };
+          window.addEventListener('blur', onWindowBlurCommit);
+          input.onblur = () => commitEdit();
           input.onkeydown = (e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               input.blur();
             }
@@ -4795,7 +4813,12 @@
             autoResizeTextarea(input);
             item.description = nextVal;
             parent.postMessage({
-              pluginMessage: { type: 'EDIT_FOLLOWUP_DESC', itemId: item.id, description: nextVal }
+              pluginMessage: {
+                type: 'EDIT_FOLLOWUP_DESC',
+                itemId: item.id,
+                targetNodeId: item.targetNodeId,
+                description: nextVal
+              }
             }, '*');
           });
         };
