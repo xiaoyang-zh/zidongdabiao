@@ -702,7 +702,7 @@ function buildDesignerSyncPayload(state: PageTagState, channelId: string): Desig
       rejectedAt: i.rejectedAt,
     })),
     followUpItems: state.followUpItems || [],
-    logItems: (state.logItems || []).slice(0, 200),
+    logItems: (state.logItems || []).slice(0, 40),
   };
 }
 
@@ -1976,17 +1976,23 @@ figma.ui.onmessage = async (msg: any) => {
   if (msg.type === 'LOCATE_NODE') {
     const nodeId = String(msg.nodeId || '');
     if (!nodeId) return;
-    const node = await figma.getNodeByIdAsync(nodeId);
-    if (!node || (node as any).removed || !('visible' in node)) {
-      figma.notify('该图层在画布中已被删除');
-      return;
+    try {
+      const node = await figma.getNodeByIdAsync(nodeId);
+      if (!node || (node as any).removed || !('visible' in node)) {
+        figma.notify('该图层在画布中已被删除');
+        return;
+      }
+      const owningPage = findOwningPage(node);
+      if (owningPage && owningPage.id !== figma.currentPage.id) {
+        await figma.setCurrentPageAsync(owningPage);
+      }
+      try {
+        figma.currentPage.selection = [node as SceneNode];
+      } catch (_selErr) {}
+      figma.viewport.scrollAndZoomIntoView([node as SceneNode]);
+    } catch (_e) {
+      figma.notify('无法定位该图层，可能已被删除');
     }
-    const owningPage = findOwningPage(node);
-    if (owningPage && owningPage.id !== figma.currentPage.id) {
-      await figma.setCurrentPageAsync(owningPage);
-    }
-    figma.currentPage.selection = [node as SceneNode];
-    figma.viewport.scrollAndZoomIntoView([node as SceneNode]);
     return;
   }
 

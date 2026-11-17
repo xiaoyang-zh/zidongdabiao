@@ -659,12 +659,15 @@
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
-      padding: 12px 16px 14px 14px;
+      padding: 12px 16px 64px 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
+    }
+    body.has-bottom-bar .ios-content {
+      padding-bottom: 78px;
     }
 
     /* ========== 任务三：大模块/分类双层折叠卡片 ========== */
@@ -2811,14 +2814,24 @@
       return html;
     }
 
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        return await fetch(url, ctrl ? { ...options, signal: ctrl.signal } : options);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
     async function pushDesignerStatusToCloud(payload) {
       if (!payload || !payload.channelId) return;
       try {
-        await fetch(`https://ntfy.sh/${encodeURIComponent(payload.channelId + '_d2f')}`, {
+        await fetchWithTimeout(`https://ntfy.sh/${encodeURIComponent(payload.channelId + '_d2f')}`, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
-        });
+        }, 6000);
       } catch (_e) {}
     }
 
@@ -3269,19 +3282,6 @@
         return;
       }
 
-      if (msg.type === 'FRONTEND_SYNC_APPLIED') {
-        isSyncingFrontend = false;
-        hasUnreadFrontendUpdate = false;
-        updateTopSyncButtonState();
-        appState = msg.state || appState;
-        if (!msg.silent && msg.updatedCount > 0) {
-          followUpSubTab = 'verify';
-        }
-        if (msg.toastMessage) showIosToast(msg.toastMessage);
-        updateUI();
-        return;
-      }
-
       if (msg.type === 'TOAST_HINT') {
         if (msg.message) showIosToast(msg.message);
         return;
@@ -3396,9 +3396,32 @@
         showIosToast('已收入「跟进」，并记住了你的常用写法');
         currentView = 'followUp';
         followUpSubTab = 'active';
+        hasUnreadFrontendUpdate = false;
         document.getElementById('tabPending').classList.remove('active');
         document.getElementById('tabFollowUp').classList.add('active');
         document.getElementById('tabLogs').classList.remove('active');
+        updateUI();
+        return;
+      }
+
+      if (msg.type === 'FRONTEND_SYNC_APPLIED') {
+        isSyncingFrontend = false;
+        if (!msg.silent || (currentView === 'followUp' && followUpSubTab === 'verify')) {
+          hasUnreadFrontendUpdate = false;
+        } else if ((msg.updatedCount || 0) > 0 || (msg.questionCount || 0) > 0) {
+          hasUnreadFrontendUpdate = true;
+        }
+        updateTopSyncButtonState();
+        appState = msg.state || appState;
+        if (!msg.silent && msg.updatedCount > 0) {
+          followUpSubTab = 'verify';
+        } else if (msg.silent && ((msg.updatedCount || 0) > 0 || (msg.questionCount || 0) > 0)) {
+          const hintParts = [];
+          if (msg.updatedCount > 0) hintParts.push(`${msg.updatedCount} 项待验收`);
+          if (msg.questionCount > 0) hintParts.push(`${msg.questionCount} 条前端提问`);
+          showIosToast(`前端新同步：${hintParts.join('，')}`);
+        }
+        if (msg.toastMessage) showIosToast(msg.toastMessage);
         updateUI();
         return;
       }
@@ -3548,13 +3571,16 @@
         if (submitBtnLabel) {
           submitBtnLabel.textContent = '批量打标';
         }
-        if (appState.pendingItems.length > 0 && checkedCount > 0) {
-          bottomBar.classList.add('show');
-        } else {
-          bottomBar.classList.remove('show');
-        }
+      if (appState.pendingItems.length > 0 && checkedCount > 0) {
+        bottomBar.classList.add('show');
+        document.body.classList.add('has-bottom-bar');
       } else {
         bottomBar.classList.remove('show');
+        document.body.classList.remove('has-bottom-bar');
+      }
+      } else {
+        bottomBar.classList.remove('show');
+        document.body.classList.remove('has-bottom-bar');
       }
     }
 
@@ -4278,6 +4304,9 @@
 
     function switchFollowUpSubTab(subTab) {
       followUpSubTab = subTab;
+      if (subTab === 'verify') {
+        hasUnreadFrontendUpdate = false;
+      }
       updateUI();
     }
 
@@ -4382,10 +4411,10 @@
         });
       }
       try {
-        const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(ch)}/json?poll=1`, {
+        const resp = await fetchWithTimeout(`https://ntfy.sh/${encodeURIComponent(ch)}/json?poll=1`, {
           method: 'GET',
           headers: { 'Cache-Control': 'no-cache' }
-        });
+        }, 6000);
         if (!resp.ok) throw new Error('HTTP_' + resp.status);
         const text = await resp.text();
         const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -4393,8 +4422,15 @@
         for (let i = lines.length - 1; i >= 0; i--) {
           try {
             const ev = JSON.parse(lines[i]);
-            if (ev && ev.event === 'message' && typeof ev.message === 'string') {
-              const p = parseFrontendSyncPayload(ev.message);
+            if (ev && ev.event === 'message') {
+              let rawMsg = typeof ev.message === 'string' ? ev.message : '';
+              if (ev.attachment && ev.attachment.url) {
+                try {
+                  const attResp = await fetchWithTimeout(ev.attachment.url, {}, 6000);
+                  if (attResp.ok) rawMsg = await attResp.text();
+                } catch (_attErr) {}
+              }
+              const p = parseFrontendSyncPayload(rawMsg);
               if (p) {
                 latestPayload = p;
                 break;
@@ -4414,6 +4450,10 @@
           return;
         }
         lastSyncedFrontendSentAt = Math.max(lastSyncedFrontendSentAt, Number(latestPayload.sentAt) || 0);
+        if (silentMode && (currentView !== 'followUp' || followUpSubTab !== 'verify')) {
+          hasUnreadFrontendUpdate = true;
+          updateTopSyncButtonState();
+        }
         parent.postMessage({
           pluginMessage: {
             type: 'APPLY_FRONTEND_SYNC_PAYLOAD',
@@ -5858,8 +5898,16 @@
         if (e.key === 'Escape') {
           closeAreaSelector();
           closeFilterModal();
+          closePasteSyncModal();
         }
       });
+
+      // 前台可见且非扫描状态时，每 45 秒静默检查一次前端最新进度
+      setInterval(() => {
+        if (!document.hidden && !isAnalyzing && syncChannelId) {
+          syncFromFrontendCloud(true);
+        }
+      }, 45000);
     }
 
     function escapeHtml(str) {

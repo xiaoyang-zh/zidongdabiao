@@ -2411,7 +2411,7 @@
         rejectedAt: i.rejectedAt
       })),
       followUpItems: state.followUpItems || [],
-      logItems: (state.logItems || []).slice(0, 200)
+      logItems: (state.logItems || []).slice(0, 40)
     };
   }
   async function resolveAnnotationCategoryIdByStage(stage = "todo") {
@@ -3437,17 +3437,24 @@
     if (msg.type === "LOCATE_NODE") {
       const nodeId = String(msg.nodeId || "");
       if (!nodeId) return;
-      const node = await figma.getNodeByIdAsync(nodeId);
-      if (!node || node.removed || !("visible" in node)) {
-        figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
-        return;
+      try {
+        const node = await figma.getNodeByIdAsync(nodeId);
+        if (!node || node.removed || !("visible" in node)) {
+          figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
+          return;
+        }
+        const owningPage = findOwningPage(node);
+        if (owningPage && owningPage.id !== figma.currentPage.id) {
+          await figma.setCurrentPageAsync(owningPage);
+        }
+        try {
+          figma.currentPage.selection = [node];
+        } catch (_selErr) {
+        }
+        figma.viewport.scrollAndZoomIntoView([node]);
+      } catch (_e) {
+        figma.notify("\u65E0\u6CD5\u5B9A\u4F4D\u8BE5\u56FE\u5C42\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664");
       }
-      const owningPage = findOwningPage(node);
-      if (owningPage && owningPage.id !== figma.currentPage.id) {
-        await figma.setCurrentPageAsync(owningPage);
-      }
-      figma.currentPage.selection = [node];
-      figma.viewport.scrollAndZoomIntoView([node]);
       return;
     }
     if (msg.type === "TOGGLE_PENDING_CHECK") {

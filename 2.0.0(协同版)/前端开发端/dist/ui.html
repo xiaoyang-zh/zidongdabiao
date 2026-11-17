@@ -585,6 +585,7 @@
     }
     .ios-liquid-bottom-stack.is-collapsed {
       transform: translateX(calc(100% - 11px));
+      cursor: pointer;
     }
     .ios-liquid-capsule {
       position: relative;
@@ -600,6 +601,29 @@
       -webkit-backdrop-filter: blur(24px) saturate(190%);
       border: 0.5px solid rgba(60, 60, 67, 0.14);
       box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.85), 0 8px 24px -4px rgba(0, 0, 0, 0.12);
+    }
+    .ios-liquid-capsule::before {
+      content: '';
+      position: absolute;
+      left: 3px;
+      top: 22%;
+      bottom: 22%;
+      width: 3px;
+      border-radius: 99px;
+      background: linear-gradient(180deg, rgba(0, 122, 255, 0.55) 0%, rgba(0, 122, 255, 0.9) 50%, rgba(0, 122, 255, 0.55) 100%);
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .ios-liquid-bottom-stack.is-collapsed .ios-liquid-capsule::before {
+      opacity: 0.95;
+    }
+    .ios-liquid-bottom-stack.is-collapsed .ios-liquid-btn,
+    .ios-liquid-bottom-stack.is-collapsed .ios-liquid-collapse-orb svg {
+      opacity: 0;
+      transform: scale(0.82);
+      pointer-events: none;
     }
     .ios-liquid-btn {
       border: none;
@@ -641,38 +665,51 @@
     }
 
     /* ========== 迷你模式 ========== */
+    body.mini-mode {
+      height: 40px !important;
+      background: transparent;
+      overflow: hidden;
+    }
     .mini-container {
       display: none;
-      width: 100vw;
-      height: 100vh;
+      width: 100%;
+      height: 40px;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      background: rgba(255, 255, 255, 0.92);
-      padding: 0 6px;
+      background: var(--ios-glass-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border: 0.5px solid var(--ios-separator);
+      border-radius: 20px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+      padding: 0 5px;
     }
     body.mini-mode .ios-navbar,
-    body.mini-mode .ios-content {
+    body.mini-mode .ios-content,
+    body.mini-mode .resize-handle {
       display: none !important;
     }
     body.mini-mode .mini-container {
       display: flex !important;
     }
     .mini-btn {
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
       border: none;
-      background: var(--ios-blue);
+      background: linear-gradient(180deg, #007AFF 0%, #0062CC 100%);
       color: #FFFFFF;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      box-shadow: 0 2px 5px rgba(0, 122, 255, 0.35);
     }
     .mini-btn.secondary {
-      background: rgba(118, 118, 128, 0.16);
+      background: rgba(118, 118, 128, 0.14);
       color: var(--ios-label);
+      box-shadow: none;
     }
 
     /* ========== 四边拖拽缩放手柄 ========== */
@@ -944,6 +981,16 @@
       }, 650);
     }
 
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        return await fetch(url, ctrl ? { ...options, signal: ctrl.signal } : options);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
     async function syncTwoWay(silentMode = false) {
       if (isSyncing) return;
       const payload = buildSyncPayload();
@@ -954,29 +1001,36 @@
 
       let uploadOk = false;
       try {
-        const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(ch + '_f2d')}`, {
+        const resp = await fetchWithTimeout(`https://ntfy.sh/${encodeURIComponent(ch + '_f2d')}`, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
-        });
+        }, 6000);
         if (resp.ok) uploadOk = true;
       } catch (_err) {}
 
-      // 同时拉取设计师最新验收/退回状态
+      // 同时拉取设计师最新验收/退回状态（兼容 >4KB 附件消息）
       let pulledDesignerPayload = null;
       try {
-        const dResp = await fetch(`https://ntfy.sh/${encodeURIComponent(ch + '_d2f')}/json?poll=1`, {
+        const dResp = await fetchWithTimeout(`https://ntfy.sh/${encodeURIComponent(ch + '_d2f')}/json?poll=1`, {
           method: 'GET',
           headers: { 'Cache-Control': 'no-cache' }
-        });
+        }, 6000);
         if (dResp.ok) {
           const text = await dResp.text();
           const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
           for (let i = lines.length - 1; i >= 0; i--) {
             try {
               const ev = JSON.parse(lines[i]);
-              if (ev && ev.event === 'message' && typeof ev.message === 'string') {
-                const parsed = JSON.parse(ev.message);
+              if (ev && ev.event === 'message') {
+                let rawMsg = typeof ev.message === 'string' ? ev.message : '';
+                if (ev.attachment && ev.attachment.url) {
+                  try {
+                    const attResp = await fetchWithTimeout(ev.attachment.url, {}, 6000);
+                    if (attResp.ok) rawMsg = await attResp.text();
+                  } catch (_attErr) {}
+                }
+                const parsed = JSON.parse(rawMsg);
                 if (parsed && parsed.role === 'designer' && Array.isArray(parsed.items)) {
                   pulledDesignerPayload = parsed;
                   break;
@@ -1014,6 +1068,9 @@
 
     function refreshDevList() {
       parent.postMessage({ pluginMessage: { type: 'REFRESH_DEV_LIST' } }, '*');
+      if (syncChannelId) {
+        setTimeout(() => syncTwoWay(true), 180);
+      }
     }
 
     function enterMiniMode() {
@@ -1078,7 +1135,7 @@
       const sel = document.getElementById('pageFilterSelect');
       if (!sel) return;
       const pages = new Set();
-      (appState.followUpItems || []).forEach(i => {
+      [...(appState.followUpItems || []), ...(appState.logItems || [])].forEach(i => {
         if (i.pageName) pages.add(i.pageName);
         else if (i.screenName) pages.add(i.screenName);
       });
@@ -1113,10 +1170,12 @@
     function renderContent() {
       const container = document.getElementById('mainContent');
       if (!container) return;
+      const prevScrollTop = container.scrollTop;
       container.innerHTML = '';
 
       if (currentTab === 'logs') {
         renderLogs(container);
+        if (prevScrollTop > 0) container.scrollTop = prevScrollTop;
         return;
       }
 
@@ -1142,6 +1201,8 @@
       });
 
       if (rawItems.length === 0) {
+        const totalTodo = (appState.followUpItems || []).filter(i => !i.completed && !i.devCompleted).length;
+        const totalDone = (appState.followUpItems || []).filter(i => i.completed || i.devCompleted).length;
         const empty = document.createElement('div');
         empty.className = 'ios-empty-state';
         empty.innerHTML = `
@@ -1149,7 +1210,11 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
           </div>
           <div class="ios-empty-title">${currentSubTab === 'todo' ? '当前没有待改事项' : '暂无已改记录'}</div>
-          <div class="ios-empty-desc">${currentSubTab === 'todo' ? '点击圆圈即可标为已改并自动上传给设计师验收。' : '你打对号或设计师已验收的事项会显示在这里。'}</div>
+          <div class="ios-empty-desc">${
+            currentSubTab === 'todo'
+              ? (totalDone > 0 ? `共有 ${totalDone} 项已改/已验收，可在右下角切到「已改」查看。` : '设计师在画布打标后，点顶部「刷新」即可同步到这里。')
+              : (totalTodo > 0 ? `还有 ${totalTodo} 项待改，可在右下角切到「待改」处理。` : '你打对号或设计师已验收的事项会显示在这里。')
+          }</div>
         `;
         container.appendChild(empty);
         return;
@@ -1195,7 +1260,10 @@
             e.stopPropagation();
             const nextDone = !allGroupDone;
             const ids = editableItems.map(i => i.id);
-            editableItems.forEach(i => { i.devCompleted = nextDone; });
+            editableItems.forEach(i => {
+              i.devCompleted = nextDone;
+              if (nextDone) delete i.rejectReason;
+            });
             renderContent();
             parent.postMessage({
               pluginMessage: {
@@ -1255,6 +1323,7 @@
             }
             const nextDevDone = !item.devCompleted;
             item.devCompleted = nextDevDone;
+            if (nextDevDone) delete item.rejectReason;
             renderContent();
             parent.postMessage({
               pluginMessage: {
@@ -1368,8 +1437,10 @@
           };
           tail.appendChild(locBtn);
 
-          // 点击整行直接定位到画布对应图层，方便前端在 Dev Mode 查看右侧间距/色值参数
+          // 点击整行直接定位到画布对应图层（划选复制文字时不误触发）
           row.onclick = () => {
+            const selText = window.getSelection ? String(window.getSelection()).trim() : '';
+            if (selText.length > 0) return;
             parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
           };
 
@@ -1383,6 +1454,7 @@
         card.appendChild(body);
         container.appendChild(card);
       });
+      if (prevScrollTop > 0) container.scrollTop = prevScrollTop;
     }
 
     function renderLogs(container) {
@@ -1440,6 +1512,8 @@
         tail.appendChild(locBtn);
 
         row.onclick = () => {
+          const selText = window.getSelection ? String(window.getSelection()).trim() : '';
+          if (selText.length > 0) return;
           parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
         };
 
@@ -1448,6 +1522,13 @@
         card.appendChild(row);
       });
       container.appendChild(card);
+    }
+
+    function onLiquidStackClick() {
+      const s = document.getElementById('liquidBottomStack');
+      if (s && s.classList.contains('is-collapsed')) {
+        s.classList.remove('is-collapsed');
+      }
     }
 
     function setupResizeHandles() {
@@ -1487,6 +1568,16 @@
     window.addEventListener('load', () => {
       parent.postMessage({ pluginMessage: { type: 'INIT' } }, '*');
       setupResizeHandles();
+      const liquidStackEl = document.getElementById('liquidBottomStack');
+      if (liquidStackEl) {
+        liquidStackEl.addEventListener('click', onLiquidStackClick);
+      }
+      // 前台可见时每 45 秒自动静默拉取设计师端最新变化
+      setInterval(() => {
+        if (!document.hidden && syncChannelId) {
+          syncTwoWay(true);
+        }
+      }, 45000);
     });
 
     document.addEventListener('visibilitychange', () => {
