@@ -36,6 +36,7 @@ import {
   runAutoCleanupOnState,
   formatTimestampToMinute,
   formatShortTimestamp,
+  parseDisplayTimestampMs,
   formatAnnotationLabel,
   extractCleanDescriptionFromAnnotation,
   parsePluginCanvasAnnotation,
@@ -375,6 +376,7 @@ function loadGlobalTagState(): PageTagState {
         for (const item of parsed.followUpItems) {
           if (item && item.id && !mergedFollowUpMap.has(item.id)) {
             item.timestamp = formatShortTimestamp(item.timestamp);
+            item.createdAt = parseDisplayTimestampMs(item.timestamp, item.createdAt);
             if (/^(?:Rectangle|Frame|Group|Vector|Ellipse|Line|Polygon|Star|Instance|Section)\s*\d*$/i.test(String(item.targetNodeName || '').trim())) {
               item.targetNodeName = '组件元素';
             }
@@ -1259,6 +1261,7 @@ async function recoverCanvasAnnotationsIntoState(
                   ? cleanNaturalLayerName(owningModule) || owningModule.name || cleanTargetName
                   : cleanTargetName;
                 const recId = `RECOVER_${node.id}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+                const parsedCreatedAt = parseDisplayTimestampMs(matchedInfo.timestamp, nowMs);
                 state.followUpItems.unshift({
                   id: recId,
                   targetNodeId: node.id,
@@ -1270,7 +1273,7 @@ async function recoverCanvasAnnotationsIntoState(
                   moduleName: cleanModName,
                   description: matchedInfo.cleanDesc,
                   timestamp: matchedInfo.timestamp,
-                  createdAt: nowMs,
+                  createdAt: parsedCreatedAt,
                   completed: false,
                   devCompleted: matchedInfo.stage === 'verify',
                 });
@@ -3080,8 +3083,10 @@ figma.ui.onmessage = async (msg: any) => {
     }
 
     const prevDesc = followItem.description;
+    const nowMs = Date.now();
+    const nextTimestamp = formatTimestampToMinute(nowMs);
     if (!followItem.completed) {
-      const updatedLabel = formatAnnotationLabel(followItem.timestamp, newDesc);
+      const updatedLabel = formatAnnotationLabel(nextTimestamp, newDesc);
       const stage = followItem.devCompleted ? 'verify' : 'todo';
       const canvasOk = await setNodeAnnotationSafe(
         followItem.targetNodeId,
@@ -3103,10 +3108,18 @@ figma.ui.onmessage = async (msg: any) => {
     }
 
     followItem.description = newDesc;
+    followItem.timestamp = nextTimestamp;
+    followItem.createdAt = nowMs;
+    const idx = state.followUpItems.indexOf(followItem);
+    if (idx > 0) {
+      state.followUpItems.splice(idx, 1);
+      state.followUpItems.unshift(followItem);
+    }
 
     const logItem = state.logItems.find((l) => l.id === followItem.id || l.id === msg.itemId);
     if (logItem) {
       logItem.description = newDesc;
+      logItem.timestamp = nextTimestamp;
     }
 
     saveGlobalTagState(state);

@@ -381,6 +381,40 @@ export function formatShortTimestamp(raw?: string | number): string {
   return s;
 }
 
+/**
+ * 将显示时间（如 `26.11.16 10:14` / `2026-11-16 10:14`）解析为毫秒时间戳；
+ * 若 fallbackMs（如 createdAt）与解析出的分钟处于同一分钟内，保留 fallbackMs 以保持秒级精确顺序。
+ */
+export function parseDisplayTimestampMs(timestamp?: string, fallbackMs?: number): number {
+  const s = String(timestamp ?? '').trim();
+  const m = s.match(/^(?:(20\d{2})|(\d{2}))[-./](\d{1,2})[-./](\d{1,2})\s+(\d{1,2}):(\d{2})/);
+  if (m) {
+    const year = m[1] ? parseInt(m[1], 10) : 2000 + parseInt(m[2], 10);
+    const month = parseInt(m[3], 10) - 1;
+    const day = parseInt(m[4], 10);
+    const hour = parseInt(m[5], 10);
+    const minute = parseInt(m[6], 10);
+    const parsedMs = new Date(year, month, day, hour, minute, 0, 0).getTime();
+    if (!isNaN(parsedMs)) {
+      if (typeof fallbackMs === 'number' && !isNaN(fallbackMs) && Math.abs(fallbackMs - parsedMs) < 60000) {
+        return fallbackMs;
+      }
+      return parsedMs;
+    }
+  }
+  return typeof fallbackMs === 'number' && !isNaN(fallbackMs) ? fallbackMs : 0;
+}
+
+export function compareFollowUpByModifiedTimeDesc(
+  a: { timestamp?: string; createdAt?: number },
+  b: { timestamp?: string; createdAt?: number }
+): number {
+  return (
+    parseDisplayTimestampMs(b?.timestamp, b?.createdAt) -
+    parseDisplayTimestampMs(a?.timestamp, a?.createdAt)
+  );
+}
+
 export function roundNum(val: any): number {
   if (typeof val !== 'number' || isNaN(val)) return 0;
   return Math.round(val * 10) / 10;

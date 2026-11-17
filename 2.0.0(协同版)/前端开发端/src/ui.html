@@ -1364,17 +1364,25 @@
         return Boolean(item.completed || item.devCompleted);
       });
 
-      // 智能排序：退回重改置顶 -> 有疑问 -> 其余按时间倒序
+      const parseUiTimestampMs = (ts, fallbackMs) => {
+        const s = String(ts || '').trim();
+        const m = s.match(/^(?:(20\d{2})|(\d{2}))[-./](\d{1,2})[-./](\d{1,2})\s+(\d{1,2}):(\d{2})/);
+        if (m) {
+          const year = m[1] ? parseInt(m[1], 10) : 2000 + parseInt(m[2], 10);
+          const parsedMs = new Date(year, parseInt(m[3], 10) - 1, parseInt(m[4], 10), parseInt(m[5], 10), parseInt(m[6], 10), 0, 0).getTime();
+          if (!isNaN(parsedMs)) {
+            if (typeof fallbackMs === 'number' && !isNaN(fallbackMs) && Math.abs(fallbackMs - parsedMs) < 60000) {
+              return fallbackMs;
+            }
+            return parsedMs;
+          }
+        }
+        return typeof fallbackMs === 'number' && !isNaN(fallbackMs) ? fallbackMs : 0;
+      };
+
+      // 严格按修改时间从新到旧排列：最新的在最上边，越早越往下
       const rawItems = [...filtered].sort((a, b) => {
-        const score = (x) => {
-          if (x.completed) return 99;
-          if (x.rejectReason) return 0;
-          if (x.devQuestion) return 1;
-          return 2;
-        };
-        const sa = score(a), sb = score(b);
-        if (sa !== sb) return sa - sb;
-        return (b.createdAt || 0) - (a.createdAt || 0);
+        return parseUiTimestampMs(b.timestamp, b.createdAt) - parseUiTimestampMs(a.timestamp, a.createdAt);
       });
 
       if (rawItems.length === 0) {

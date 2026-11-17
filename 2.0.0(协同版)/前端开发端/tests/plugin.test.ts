@@ -11,6 +11,8 @@ import {
   resolveScreensFromSelection,
   formatTimestampToMinute,
   formatShortTimestamp,
+  parseDisplayTimestampMs,
+  compareFollowUpByModifiedTimeDesc,
   formatAnnotationLabel,
   extractCleanDescriptionFromAnnotation,
   parsePluginCanvasAnnotation,
@@ -729,5 +731,29 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
 
     const unrelated = parsePluginCanvasAnnotation('设计师临时随手记一句待确认', 'cat-other', catMap);
     expect(unrelated.matched).toBe(false);
+  });
+
+  it('17. 跟进列表严格按修改时间从新到旧排序（最新的在最上边，越早越往下）', () => {
+    const recoveredSameLoadNow = Date.now();
+    const list = [
+      { id: 'old-11', timestamp: '26.11.11 14:58', createdAt: recoveredSameLoadNow },
+      { id: 'old-10', timestamp: '26.11.10 15:36', createdAt: recoveredSameLoadNow },
+      { id: 'new-17', timestamp: '26.11.17 12:59', createdAt: recoveredSameLoadNow },
+      { id: 'mid-16', timestamp: '26.11.16 10:14', createdAt: recoveredSameLoadNow },
+      { id: 'mid-12', timestamp: '26.11.12 16:46', createdAt: recoveredSameLoadNow },
+    ];
+    const sorted = [...list].sort(compareFollowUpByModifiedTimeDesc);
+    expect(sorted.map((i) => i.id)).toEqual(['new-17', 'mid-16', 'mid-12', 'old-11', 'old-10']);
+
+    const sameMinBase = new Date(2026, 10, 17, 14, 5, 0, 0).getTime();
+    const sameMinuteList = [
+      { id: 'first', timestamp: '26.11.17 14:05', createdAt: sameMinBase + 1000 },
+      { id: 'second', timestamp: '26.11.17 14:05', createdAt: sameMinBase + 45000 },
+    ];
+    expect(parseDisplayTimestampMs('26.11.17 14:05', sameMinBase + 45000)).toBe(sameMinBase + 45000);
+    expect([...sameMinuteList].sort(compareFollowUpByModifiedTimeDesc).map((i) => i.id)).toEqual([
+      'second',
+      'first',
+    ]);
   });
 });

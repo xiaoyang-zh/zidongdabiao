@@ -100,6 +100,25 @@
     }
     return s;
   }
+  function parseDisplayTimestampMs(timestamp, fallbackMs) {
+    const s = String(timestamp != null ? timestamp : "").trim();
+    const m = s.match(/^(?:(20\d{2})|(\d{2}))[-./](\d{1,2})[-./](\d{1,2})\s+(\d{1,2}):(\d{2})/);
+    if (m) {
+      const year = m[1] ? parseInt(m[1], 10) : 2e3 + parseInt(m[2], 10);
+      const month = parseInt(m[3], 10) - 1;
+      const day = parseInt(m[4], 10);
+      const hour = parseInt(m[5], 10);
+      const minute = parseInt(m[6], 10);
+      const parsedMs = new Date(year, month, day, hour, minute, 0, 0).getTime();
+      if (!isNaN(parsedMs)) {
+        if (typeof fallbackMs === "number" && !isNaN(fallbackMs) && Math.abs(fallbackMs - parsedMs) < 6e4) {
+          return fallbackMs;
+        }
+        return parsedMs;
+      }
+    }
+    return typeof fallbackMs === "number" && !isNaN(fallbackMs) ? fallbackMs : 0;
+  }
   function roundNum(val) {
     if (typeof val !== "number" || isNaN(val)) return 0;
     return Math.round(val * 10) / 10;
@@ -2171,6 +2190,7 @@
           for (const item of parsed.followUpItems) {
             if (item && item.id && !mergedFollowUpMap.has(item.id)) {
               item.timestamp = formatShortTimestamp(item.timestamp);
+              item.createdAt = parseDisplayTimestampMs(item.timestamp, item.createdAt);
               if (/^(?:Rectangle|Frame|Group|Vector|Ellipse|Line|Polygon|Star|Instance|Section)\s*\d*$/i.test(String(item.targetNodeName || "").trim())) {
                 item.targetNodeName = "\u7EC4\u4EF6\u5143\u7D20";
               }
@@ -2892,6 +2912,7 @@
                   const cleanTargetName = cleanNaturalLayerName(node) || "\u7EC4\u4EF6\u5143\u7D20";
                   const cleanModName = owningModule ? cleanNaturalLayerName(owningModule) || owningModule.name || cleanTargetName : cleanTargetName;
                   const recId = `RECOVER_${node.id}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+                  const parsedCreatedAt = parseDisplayTimestampMs(matchedInfo.timestamp, nowMs);
                   state.followUpItems.unshift({
                     id: recId,
                     targetNodeId: node.id,
@@ -2903,7 +2924,7 @@
                     moduleName: cleanModName,
                     description: matchedInfo.cleanDesc,
                     timestamp: matchedInfo.timestamp,
-                    createdAt: nowMs,
+                    createdAt: parsedCreatedAt,
                     completed: false,
                     devCompleted: matchedInfo.stage === "verify"
                   });
@@ -4421,8 +4442,10 @@
         return;
       }
       const prevDesc = followItem.description;
+      const nowMs = Date.now();
+      const nextTimestamp = formatTimestampToMinute(nowMs);
       if (!followItem.completed) {
-        const updatedLabel = formatAnnotationLabel(followItem.timestamp, newDesc);
+        const updatedLabel = formatAnnotationLabel(nextTimestamp, newDesc);
         const stage = followItem.devCompleted ? "verify" : "todo";
         const canvasOk = await setNodeAnnotationSafe(
           followItem.targetNodeId,
@@ -4443,9 +4466,17 @@
         }
       }
       followItem.description = newDesc;
+      followItem.timestamp = nextTimestamp;
+      followItem.createdAt = nowMs;
+      const idx = state.followUpItems.indexOf(followItem);
+      if (idx > 0) {
+        state.followUpItems.splice(idx, 1);
+        state.followUpItems.unshift(followItem);
+      }
       const logItem = state.logItems.find((l) => l.id === followItem.id || l.id === msg.itemId);
       if (logItem) {
         logItem.description = newDesc;
+        logItem.timestamp = nextTimestamp;
       }
       saveGlobalTagState(state);
       const nextMem = learnFromUserPhrase(loadUserPhraseMemory(), newDesc, prevDesc);
