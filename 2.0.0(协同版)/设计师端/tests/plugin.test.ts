@@ -22,7 +22,7 @@ import {
   applyFrontendSyncPayloadToState,
   THREE_DAYS_MS,
   ONE_DAY_MS,
-  SEVEN_DAYS_MS,
+  FOURTEEN_DAYS_MS,
   PageTagState,
 } from '../src/core';
 
@@ -659,5 +659,53 @@ describe('「设计稿改动自动打标 v1.2.0」识别引擎测试套件', () 
     expect(pending.filter((i) => i.category === '字体粗细')).toHaveLength(2);
     expect(pending.map((i) => i.targetNodeId)).toContain('txt-user');
     expect(pending.map((i) => i.targetNodeId)).toContain('txt-body');
+  });
+
+  it('15. 修改日志仅保留跟进里已完成的改动，并在满 14 天后自动彻底清理', () => {
+    const now = 20 * ONE_DAY_MS;
+    const state: PageTagState = {
+      pendingItems: [],
+      followUpItems: [],
+      logItems: [
+        {
+          id: 'log-uncompleted',
+          targetNodeId: 'n1',
+          targetNodeName: '按钮',
+          screenId: 's1',
+          screenName: '首页',
+          description: '圆角改为 12px',
+          timestamp: '26.11.16 10:00',
+          createdAt: now - ONE_DAY_MS,
+          completed: false,
+        },
+        {
+          id: 'log-recent-done',
+          targetNodeId: 'n2',
+          targetNodeName: '标题',
+          screenId: 's1',
+          screenName: '首页',
+          description: '字号改为 18px',
+          timestamp: '26.11.08 10:00',
+          createdAt: now - 10 * ONE_DAY_MS,
+          completed: true,
+          completedAt: now - 10 * ONE_DAY_MS,
+        },
+        {
+          id: 'log-expired-done',
+          targetNodeId: 'n3',
+          targetNodeName: '副标题',
+          screenId: 's1',
+          screenName: '首页',
+          description: '颜色改为 #333333',
+          timestamp: '26.11.01 10:00',
+          createdAt: now - 15 * ONE_DAY_MS,
+          completed: true,
+          completedAt: now - FOURTEEN_DAYS_MS,
+        },
+      ],
+    };
+    const res = runAutoCleanupOnState(state, now);
+    expect(res.cleanedState.logItems).toHaveLength(1);
+    expect(res.cleanedState.logItems[0].id).toBe('log-recent-done');
   });
 });

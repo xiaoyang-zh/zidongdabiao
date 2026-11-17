@@ -76,58 +76,60 @@ function flushPendingYields() {
  * 确保 Figma 主线程和插件 UI 有充足时间完成首帧绘制与输入事件响应。
  */
 async function yieldForUiPaint(ms: number = 24): Promise<void> {
-  if (isUiTabHidden || isTimerThrottled) {
+  if (isUiTabHidden) {
     await Promise.resolve();
     return;
   }
   await new Promise<void>((resolve) => {
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
+    setTimeout(() => {
       lastRealYieldEndMs = Date.now();
       resolve();
-    };
-    pendingYieldResolvers.push(done);
-    setTimeout(done, ms);
+    }, ms);
   });
 }
 
 /**
  * 智能让出调度器：
- * 1. 当前台可见且定时器未被节流时，每满 24ms 真实 CPU 计算通过 postMessage 通道 + 4ms 定时器双路竞速让出（绝不将等待耗时计入工作耗时），保证 Figma 画布平移缩放全程丝滑不卡顿；
- * 2. 当切换到其他 Figma 项目标签页（isUiTabHidden 或检测到 setTimeout 被节流 >45ms）时，立即切换为纯微任务（Promise.resolve）后台全速模式，彻底绕开 Electron/Chromium 后台标签页 setTimeout 冻结！
+ * 1. 前台可见（!isUiTabHidden）时，每满 10ms CPU 计算强制通过 setTimeout(16ms) 让出完整一帧给 Figma 事件循环，确保画布平移缩放、点选图层以及「暂停/停止」按钮全程流畅可操作，绝不被微任务或 Ping/Pong 抢回主线程；
+ * 2. 仅当明确切换到后台标签页（isUiTabHidden === true）时，启用后台全速微任务/Worker 调度，避免后台标签页被 Chromium 定时器冻结。
  */
 async function yieldToHost(): Promise<void> {
-  if (isUiTabHidden || isTimerThrottled) {
-    await Promise.resolve();
+  if (isUiTabHidden) {
+    if (isTimerThrottled) {
+      await Promise.resolve();
+      return;
+    }
+    const waitStartMs = Date.now();
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (Date.now() - waitStartMs > 45) {
+          isTimerThrottled = true;
+        }
+        lastRealYieldEndMs = Date.now();
+        resolve();
+      };
+      pendingYieldResolvers.push(done);
+      try {
+        figma.ui.postMessage({ type: '__YIELD_PING__' });
+      } catch (_e) {}
+      setTimeout(done, 4);
+    });
     return;
   }
 
   const now = Date.now();
-  if (now - lastRealYieldEndMs < 24) {
-    await Promise.resolve();
+  if (now - lastRealYieldEndMs < 10) {
     return;
   }
 
-  const waitStartMs = Date.now();
   await new Promise<void>((resolve) => {
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
-      const elapsed = Date.now() - waitStartMs;
-      if (elapsed > 45) {
-        isTimerThrottled = true;
-      }
+    setTimeout(() => {
       lastRealYieldEndMs = Date.now();
       resolve();
-    };
-    pendingYieldResolvers.push(done);
-    try {
-      figma.ui.postMessage({ type: '__YIELD_PING__' });
-    } catch (_e) {}
-    setTimeout(done, 4);
+    }, 16);
   });
 }
 
@@ -396,10 +398,35 @@ function saveGlobalTagState(state: PageTagState): void {
   } catch (_err) {}
 }
 
+function getBaselinePageHolder(screenNode: BaseNode): BaseNode {
+  return findOwningPage(screenNode) || figma.root;
+}
+
+function getScopedBaselineKey(baseKey: string, screenId: string): string {
+  return `${baseKey}::${screenId}`;
+}
+
 /**
- * 读取画板基准（自动跨版本兼容读取 v2 / v3 / v1 历史基准，无需重新从头分析画板）
+ * 读取画板基准（优先读取页面级存储区，只读回退旧节点级备份，绝不向组件节点写入数据）
  */
 function loadScreenBaseline(screenNode: BaseNode): ScreenBaselineData | null {
+  const holder = getBaselinePageHolder(screenNode);
+  const readHolders: BaseNode[] = holder === figma.root ? [figma.root] : [holder, figma.root];
+
+  for (const key of LEGACY_BASELINE_KEYS) {
+    const scopedKey = getScopedBaselineKey(key, screenNode.id);
+    for (const h of readHolders) {
+      const fullJson = readPluginDataByKey(h, scopedKey);
+      if (!fullJson) continue;
+      try {
+        const parsed = JSON.parse(fullJson);
+        if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
+          return parsed as ScreenBaselineData;
+        }
+      } catch (_err) {}
+    }
+  }
+
   for (const key of LEGACY_BASELINE_KEYS) {
     const fullJson = readPluginDataByKey(screenNode, key);
     if (!fullJson) continue;
@@ -420,6 +447,26 @@ function loadAllScreenBaselineCandidates(
   screenNode: BaseNode
 ): Array<{ key: string; baseline: ScreenBaselineData }> {
   const candidates: Array<{ key: string; baseline: ScreenBaselineData }> = [];
+  const holder = getBaselinePageHolder(screenNode);
+  const readHolders: BaseNode[] = holder === figma.root ? [figma.root] : [holder, figma.root];
+
+  for (const key of LEGACY_BASELINE_KEYS) {
+    const scopedKey = getScopedBaselineKey(key, screenNode.id);
+    for (const h of readHolders) {
+      const fullJson = readPluginDataByKey(h, scopedKey);
+      if (!fullJson) continue;
+      try {
+        const parsed = JSON.parse(fullJson);
+        if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
+          candidates.push({ key, baseline: parsed as ScreenBaselineData });
+          if (key === BASELINE_PLUGIN_DATA_KEY) {
+            return candidates;
+          }
+        }
+      } catch (_err) {}
+    }
+  }
+
   for (const key of LEGACY_BASELINE_KEYS) {
     const fullJson = readPluginDataByKey(screenNode, key);
     if (!fullJson) continue;
@@ -427,6 +474,9 @@ function loadAllScreenBaselineCandidates(
       const parsed = JSON.parse(fullJson);
       if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
         candidates.push({ key, baseline: parsed as ScreenBaselineData });
+        if (key === BASELINE_PLUGIN_DATA_KEY) {
+          return candidates;
+        }
       }
     } catch (_err) {}
   }
@@ -434,7 +484,7 @@ function loadAllScreenBaselineCandidates(
 }
 
 /**
- * 存储画板基准（采用 24000 字符分片，并清理旧版残留备份键，确保删除/清空后当前状态成为唯一新起点）
+ * 存储画板基准到所属 PageNode（绝不修改 COMPONENT 自身属性，避免触发团队组件库全量更新）
  */
 function saveScreenBaseline(
   screenNode: BaseNode,
@@ -445,17 +495,19 @@ function saveScreenBaseline(
     baseline.screenId = screenNode.id;
     const json = JSON.stringify(baseline);
     const CHUNK_SIZE = 24000;
+    const holder = getBaselinePageHolder(screenNode);
+    const primaryKey = getScopedBaselineKey(BASELINE_PLUGIN_DATA_KEY, screenNode.id);
 
     if (json.length <= CHUNK_SIZE) {
-      screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, json);
-      screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, '');
+      holder.setPluginData(primaryKey, json);
+      holder.setPluginData(`${primaryKey}_chunks`, '');
     } else {
       const totalChunks = Math.ceil(json.length / CHUNK_SIZE);
-      screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, '');
-      screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, String(totalChunks));
+      holder.setPluginData(primaryKey, '');
+      holder.setPluginData(`${primaryKey}_chunks`, String(totalChunks));
       for (let i = 0; i < totalChunks; i++) {
-        screenNode.setPluginData(
-          `${BASELINE_PLUGIN_DATA_KEY}_${i}`,
+        holder.setPluginData(
+          `${primaryKey}_${i}`,
           json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
         );
       }
@@ -464,9 +516,10 @@ function saveScreenBaseline(
     if (purgeLegacyKeys) {
       for (const k of LEGACY_BASELINE_KEYS) {
         if (k === BASELINE_PLUGIN_DATA_KEY) continue;
+        const oldScoped = getScopedBaselineKey(k, screenNode.id);
         try {
-          screenNode.setPluginData(k, '');
-          screenNode.setPluginData(`${k}_chunks`, '');
+          holder.setPluginData(oldScoped, '');
+          holder.setPluginData(`${oldScoped}_chunks`, '');
         } catch (_e) {}
       }
     }
@@ -1128,6 +1181,7 @@ async function runBackgroundAnalysisOnScreenIds(
         );
 
         const baselineCandidates = loadAllScreenBaselineCandidates(node);
+        await yieldToHost();
 
         if (baselineCandidates.length === 0) {
           saveScreenBaseline(node, currentSnapshot, true);
@@ -1146,6 +1200,7 @@ async function runBackgroundAnalysisOnScreenIds(
           filterRules,
           isCompLib
         );
+        await yieldToHost();
 
         // 仅当当前画板尚未建立 v1.2.0 专属基准（首次从旧版迁移）且首选基准为 0 改动时，才回溯其他旧版基准；
         // 一旦画板已有 v1.2.0 基准（包括用户点过 × 或清空设为新起点后），严格以 v1.2.0 基准为准，绝不回溯旧基准导致死灰复燃！

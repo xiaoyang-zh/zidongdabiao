@@ -27,7 +27,7 @@
   var SHARED_COLLAB_CHANNEL_KEY = "collab_channel_v200";
   var THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1e3;
   var ONE_DAY_MS = 1 * 24 * 60 * 60 * 1e3;
-  var SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1e3;
+  var FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1e3;
   function formatTimestampToMinute(ms) {
     const d = new Date(ms);
     const year = String(d.getFullYear()).slice(-2);

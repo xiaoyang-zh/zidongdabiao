@@ -147,7 +147,7 @@ export const DEFAULT_FILTER_RULES: FilterRulesConfig = {
 
 export const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 export const ONE_DAY_MS = 1 * 24 * 60 * 60 * 1000;
-export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+export const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 export type DiffCategory =
   | '文字内容'
@@ -1440,10 +1440,10 @@ export async function buildScreenSnapshotAsync(
     if (!node || !node.id || node.visible === false) continue;
 
     processedCount++;
-    if (processedCount % 30 === 0) {
+    if (processedCount % 12 === 0) {
       if (onNodeSlice) onNodeSlice(processedCount);
       const nowMs = Date.now();
-      if (nowMs - lastMacroYieldMs >= 22) {
+      if (nowMs - lastMacroYieldMs >= 10) {
         await yieldFn();
         lastMacroYieldMs = Date.now();
       }
@@ -3044,7 +3044,10 @@ export function runAutoCleanupOnState(
   });
 
   const validLogs = state.logItems.filter((item) => {
-    if (item.completed && item.completedAt && nowMs - item.completedAt >= SEVEN_DAYS_MS) {
+    if (!item || !item.completed) {
+      return false;
+    }
+    if (item.completedAt && nowMs - item.completedAt >= FOURTEEN_DAYS_MS) {
       return false;
     }
     return true;

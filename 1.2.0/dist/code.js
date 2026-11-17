@@ -756,10 +756,10 @@
       const { node, parent, childIndex, depth, componentRootKey, pathInComponent, inheritedChineseName, insideInstance } = entry;
       if (!node || !node.id || node.visible === false) continue;
       processedCount++;
-      if (processedCount % 30 === 0) {
+      if (processedCount % 12 === 0) {
         if (onNodeSlice) onNodeSlice(processedCount);
         const nowMs = Date.now();
-        if (nowMs - lastMacroYieldMs >= 22) {
+        if (nowMs - lastMacroYieldMs >= 10) {
           await yieldFn();
           lastMacroYieldMs = Date.now();
         }
@@ -1845,51 +1845,53 @@
     }
   }
   async function yieldForUiPaint(ms = 24) {
-    if (isUiTabHidden || isTimerThrottled) {
+    if (isUiTabHidden) {
       await Promise.resolve();
       return;
     }
     await new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
+      setTimeout(() => {
         lastRealYieldEndMs = Date.now();
         resolve();
-      };
-      pendingYieldResolvers.push(done);
-      setTimeout(done, ms);
+      }, ms);
     });
   }
   async function yieldToHost() {
-    if (isUiTabHidden || isTimerThrottled) {
-      await Promise.resolve();
+    if (isUiTabHidden) {
+      if (isTimerThrottled) {
+        await Promise.resolve();
+        return;
+      }
+      const waitStartMs = Date.now();
+      await new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (Date.now() - waitStartMs > 45) {
+            isTimerThrottled = true;
+          }
+          lastRealYieldEndMs = Date.now();
+          resolve();
+        };
+        pendingYieldResolvers.push(done);
+        try {
+          figma.ui.postMessage({ type: "__YIELD_PING__" });
+        } catch (_e) {
+        }
+        setTimeout(done, 4);
+      });
       return;
     }
     const now = Date.now();
-    if (now - lastRealYieldEndMs < 24) {
-      await Promise.resolve();
+    if (now - lastRealYieldEndMs < 10) {
       return;
     }
-    const waitStartMs = Date.now();
     await new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        const elapsed = Date.now() - waitStartMs;
-        if (elapsed > 45) {
-          isTimerThrottled = true;
-        }
+      setTimeout(() => {
         lastRealYieldEndMs = Date.now();
         resolve();
-      };
-      pendingYieldResolvers.push(done);
-      try {
-        figma.ui.postMessage({ type: "__YIELD_PING__" });
-      } catch (_e) {
-      }
-      setTimeout(done, 4);
+      }, 16);
     });
   }
   async function checkPauseOrCancel() {
@@ -2104,7 +2106,29 @@
     } catch (_err) {
     }
   }
+  function getBaselinePageHolder(screenNode) {
+    return findOwningPage(screenNode) || figma.root;
+  }
+  function getScopedBaselineKey(baseKey, screenId) {
+    return `${baseKey}::${screenId}`;
+  }
   function loadScreenBaseline(screenNode) {
+    const holder = getBaselinePageHolder(screenNode);
+    const readHolders = holder === figma.root ? [figma.root] : [holder, figma.root];
+    for (const key of LEGACY_BASELINE_KEYS) {
+      const scopedKey = getScopedBaselineKey(key, screenNode.id);
+      for (const h of readHolders) {
+        const fullJson = readPluginDataByKey(h, scopedKey);
+        if (!fullJson) continue;
+        try {
+          const parsed = JSON.parse(fullJson);
+          if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
+            return parsed;
+          }
+        } catch (_err) {
+        }
+      }
+    }
     for (const key of LEGACY_BASELINE_KEYS) {
       const fullJson = readPluginDataByKey(screenNode, key);
       if (!fullJson) continue;
@@ -2120,6 +2144,25 @@
   }
   function loadAllScreenBaselineCandidates(screenNode) {
     const candidates = [];
+    const holder = getBaselinePageHolder(screenNode);
+    const readHolders = holder === figma.root ? [figma.root] : [holder, figma.root];
+    for (const key of LEGACY_BASELINE_KEYS) {
+      const scopedKey = getScopedBaselineKey(key, screenNode.id);
+      for (const h of readHolders) {
+        const fullJson = readPluginDataByKey(h, scopedKey);
+        if (!fullJson) continue;
+        try {
+          const parsed = JSON.parse(fullJson);
+          if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
+            candidates.push({ key, baseline: parsed });
+            if (key === BASELINE_PLUGIN_DATA_KEY) {
+              return candidates;
+            }
+          }
+        } catch (_err) {
+        }
+      }
+    }
     for (const key of LEGACY_BASELINE_KEYS) {
       const fullJson = readPluginDataByKey(screenNode, key);
       if (!fullJson) continue;
@@ -2127,6 +2170,9 @@
         const parsed = JSON.parse(fullJson);
         if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
           candidates.push({ key, baseline: parsed });
+          if (key === BASELINE_PLUGIN_DATA_KEY) {
+            return candidates;
+          }
         }
       } catch (_err) {
       }
@@ -2138,16 +2184,18 @@
       baseline.screenId = screenNode.id;
       const json = JSON.stringify(baseline);
       const CHUNK_SIZE = 24e3;
+      const holder = getBaselinePageHolder(screenNode);
+      const primaryKey = getScopedBaselineKey(BASELINE_PLUGIN_DATA_KEY, screenNode.id);
       if (json.length <= CHUNK_SIZE) {
-        screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, json);
-        screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, "");
+        holder.setPluginData(primaryKey, json);
+        holder.setPluginData(`${primaryKey}_chunks`, "");
       } else {
         const totalChunks = Math.ceil(json.length / CHUNK_SIZE);
-        screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, "");
-        screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, String(totalChunks));
+        holder.setPluginData(primaryKey, "");
+        holder.setPluginData(`${primaryKey}_chunks`, String(totalChunks));
         for (let i = 0; i < totalChunks; i++) {
-          screenNode.setPluginData(
-            `${BASELINE_PLUGIN_DATA_KEY}_${i}`,
+          holder.setPluginData(
+            `${primaryKey}_${i}`,
             json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
           );
         }
@@ -2155,9 +2203,10 @@
       if (purgeLegacyKeys) {
         for (const k of LEGACY_BASELINE_KEYS) {
           if (k === BASELINE_PLUGIN_DATA_KEY) continue;
+          const oldScoped = getScopedBaselineKey(k, screenNode.id);
           try {
-            screenNode.setPluginData(k, "");
-            screenNode.setPluginData(`${k}_chunks`, "");
+            holder.setPluginData(oldScoped, "");
+            holder.setPluginData(`${oldScoped}_chunks`, "");
           } catch (_e) {
           }
         }
@@ -2674,6 +2723,7 @@
             yieldToHost
           );
           const baselineCandidates = loadAllScreenBaselineCandidates(node);
+          await yieldToHost();
           if (baselineCandidates.length === 0) {
             saveScreenBaseline(node, currentSnapshot, true);
             newlyBaselinesCount++;
@@ -2689,6 +2739,7 @@
             filterRules,
             isCompLib
           );
+          await yieldToHost();
           if (chosenKey !== BASELINE_PLUGIN_DATA_KEY && validDiffs.length === 0 && baselineCandidates.length > 1) {
             for (let cIdx = 1; cIdx < baselineCandidates.length; cIdx++) {
               const alt = baselineCandidates[cIdx];

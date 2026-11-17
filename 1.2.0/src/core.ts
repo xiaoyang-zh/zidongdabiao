@@ -1393,10 +1393,10 @@ export async function buildScreenSnapshotAsync(
     if (!node || !node.id || node.visible === false) continue;
 
     processedCount++;
-    if (processedCount % 30 === 0) {
+    if (processedCount % 12 === 0) {
       if (onNodeSlice) onNodeSlice(processedCount);
       const nowMs = Date.now();
-      if (nowMs - lastMacroYieldMs >= 22) {
+      if (nowMs - lastMacroYieldMs >= 10) {
         await yieldFn();
         lastMacroYieldMs = Date.now();
       }

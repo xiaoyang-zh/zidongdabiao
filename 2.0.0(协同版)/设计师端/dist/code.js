@@ -75,7 +75,7 @@
   };
   var THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1e3;
   var ONE_DAY_MS = 1 * 24 * 60 * 60 * 1e3;
-  var SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1e3;
+  var FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1e3;
   function formatTimestampToMinute(ms) {
     const d = new Date(ms);
     const year = String(d.getFullYear()).slice(-2);
@@ -760,10 +760,10 @@
       const { node, parent, childIndex, depth, componentRootKey, pathInComponent, inheritedChineseName, insideInstance } = entry;
       if (!node || !node.id || node.visible === false) continue;
       processedCount++;
-      if (processedCount % 30 === 0) {
+      if (processedCount % 12 === 0) {
         if (onNodeSlice) onNodeSlice(processedCount);
         const nowMs = Date.now();
-        if (nowMs - lastMacroYieldMs >= 22) {
+        if (nowMs - lastMacroYieldMs >= 10) {
           await yieldFn();
           lastMacroYieldMs = Date.now();
         }
@@ -1702,7 +1702,10 @@
       return true;
     });
     const validLogs = state.logItems.filter((item) => {
-      if (item.completed && item.completedAt && nowMs - item.completedAt >= SEVEN_DAYS_MS) {
+      if (!item || !item.completed) {
+        return false;
+      }
+      if (item.completedAt && nowMs - item.completedAt >= FOURTEEN_DAYS_MS) {
         return false;
       }
       return true;
@@ -1910,51 +1913,53 @@
     }
   }
   async function yieldForUiPaint(ms = 24) {
-    if (isUiTabHidden || isTimerThrottled) {
+    if (isUiTabHidden) {
       await Promise.resolve();
       return;
     }
     await new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
+      setTimeout(() => {
         lastRealYieldEndMs = Date.now();
         resolve();
-      };
-      pendingYieldResolvers.push(done);
-      setTimeout(done, ms);
+      }, ms);
     });
   }
   async function yieldToHost() {
-    if (isUiTabHidden || isTimerThrottled) {
-      await Promise.resolve();
+    if (isUiTabHidden) {
+      if (isTimerThrottled) {
+        await Promise.resolve();
+        return;
+      }
+      const waitStartMs = Date.now();
+      await new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (Date.now() - waitStartMs > 45) {
+            isTimerThrottled = true;
+          }
+          lastRealYieldEndMs = Date.now();
+          resolve();
+        };
+        pendingYieldResolvers.push(done);
+        try {
+          figma.ui.postMessage({ type: "__YIELD_PING__" });
+        } catch (_e) {
+        }
+        setTimeout(done, 4);
+      });
       return;
     }
     const now = Date.now();
-    if (now - lastRealYieldEndMs < 24) {
-      await Promise.resolve();
+    if (now - lastRealYieldEndMs < 10) {
       return;
     }
-    const waitStartMs = Date.now();
     await new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        const elapsed = Date.now() - waitStartMs;
-        if (elapsed > 45) {
-          isTimerThrottled = true;
-        }
+      setTimeout(() => {
         lastRealYieldEndMs = Date.now();
         resolve();
-      };
-      pendingYieldResolvers.push(done);
-      try {
-        figma.ui.postMessage({ type: "__YIELD_PING__" });
-      } catch (_e) {
-      }
-      setTimeout(done, 4);
+      }, 16);
     });
   }
   async function checkPauseOrCancel() {
@@ -2147,7 +2152,7 @@
         }
         if (Array.isArray(parsed.logItems)) {
           for (const item of parsed.logItems) {
-            if (item && item.id && !mergedLogMap.has(item.id)) {
+            if (item && item.id && item.completed && !mergedLogMap.has(item.id)) {
               item.timestamp = formatShortTimestamp(item.timestamp);
               if (/^(?:Rectangle|Frame|Group|Vector|Ellipse|Line|Polygon|Star|Instance|Section)\s*\d*$/i.test(String(item.targetNodeName || "").trim())) {
                 item.targetNodeName = "\u7EC4\u4EF6\u5143\u7D20";
@@ -2214,6 +2219,37 @@
     } catch (_err) {
     }
   }
+  function syncCompletedItemToLogs(state, followItem) {
+    if (!state || !followItem || !followItem.id) return;
+    if (followItem.completed) {
+      const idx = state.logItems.findIndex((l) => l.id === followItem.id);
+      const entry = {
+        id: followItem.id,
+        targetNodeId: followItem.targetNodeId,
+        targetNodeName: followItem.targetNodeName,
+        screenId: followItem.screenId,
+        screenName: followItem.screenName,
+        pageName: followItem.pageName,
+        moduleId: followItem.moduleId,
+        moduleName: followItem.moduleName,
+        category: followItem.category,
+        description: followItem.description,
+        timestamp: followItem.timestamp,
+        createdAt: followItem.createdAt,
+        completed: true,
+        completedAt: followItem.completedAt || Date.now(),
+        devCompleted: followItem.devCompleted,
+        devCompletedAt: followItem.devCompletedAt
+      };
+      if (idx !== -1) {
+        state.logItems[idx] = entry;
+      } else {
+        state.logItems.unshift(entry);
+      }
+    } else {
+      state.logItems = state.logItems.filter((l) => l.id !== followItem.id);
+    }
+  }
   function saveGlobalTagState(state) {
     try {
       const json = JSON.stringify(state);
@@ -2236,7 +2272,29 @@
     }
     writeSharedCollabFeed(state);
   }
+  function getBaselinePageHolder(screenNode) {
+    return findOwningPage(screenNode) || figma.root;
+  }
+  function getScopedBaselineKey(baseKey, screenId) {
+    return `${baseKey}::${screenId}`;
+  }
   function loadScreenBaseline(screenNode) {
+    const holder = getBaselinePageHolder(screenNode);
+    const readHolders = holder === figma.root ? [figma.root] : [holder, figma.root];
+    for (const key of LEGACY_BASELINE_KEYS) {
+      const scopedKey = getScopedBaselineKey(key, screenNode.id);
+      for (const h of readHolders) {
+        const fullJson = readPluginDataByKey(h, scopedKey);
+        if (!fullJson) continue;
+        try {
+          const parsed = JSON.parse(fullJson);
+          if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
+            return parsed;
+          }
+        } catch (_err) {
+        }
+      }
+    }
     for (const key of LEGACY_BASELINE_KEYS) {
       const fullJson = readPluginDataByKey(screenNode, key);
       if (!fullJson) continue;
@@ -2252,6 +2310,25 @@
   }
   function loadAllScreenBaselineCandidates(screenNode) {
     const candidates = [];
+    const holder = getBaselinePageHolder(screenNode);
+    const readHolders = holder === figma.root ? [figma.root] : [holder, figma.root];
+    for (const key of LEGACY_BASELINE_KEYS) {
+      const scopedKey = getScopedBaselineKey(key, screenNode.id);
+      for (const h of readHolders) {
+        const fullJson = readPluginDataByKey(h, scopedKey);
+        if (!fullJson) continue;
+        try {
+          const parsed = JSON.parse(fullJson);
+          if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
+            candidates.push({ key, baseline: parsed });
+            if (key === BASELINE_PLUGIN_DATA_KEY) {
+              return candidates;
+            }
+          }
+        } catch (_err) {
+        }
+      }
+    }
     for (const key of LEGACY_BASELINE_KEYS) {
       const fullJson = readPluginDataByKey(screenNode, key);
       if (!fullJson) continue;
@@ -2259,6 +2336,9 @@
         const parsed = JSON.parse(fullJson);
         if (parsed && parsed.elements && parsed.screenId === screenNode.id) {
           candidates.push({ key, baseline: parsed });
+          if (key === BASELINE_PLUGIN_DATA_KEY) {
+            return candidates;
+          }
         }
       } catch (_err) {
       }
@@ -2270,16 +2350,18 @@
       baseline.screenId = screenNode.id;
       const json = JSON.stringify(baseline);
       const CHUNK_SIZE = 24e3;
+      const holder = getBaselinePageHolder(screenNode);
+      const primaryKey = getScopedBaselineKey(BASELINE_PLUGIN_DATA_KEY, screenNode.id);
       if (json.length <= CHUNK_SIZE) {
-        screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, json);
-        screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, "");
+        holder.setPluginData(primaryKey, json);
+        holder.setPluginData(`${primaryKey}_chunks`, "");
       } else {
         const totalChunks = Math.ceil(json.length / CHUNK_SIZE);
-        screenNode.setPluginData(BASELINE_PLUGIN_DATA_KEY, "");
-        screenNode.setPluginData(`${BASELINE_PLUGIN_DATA_KEY}_chunks`, String(totalChunks));
+        holder.setPluginData(primaryKey, "");
+        holder.setPluginData(`${primaryKey}_chunks`, String(totalChunks));
         for (let i = 0; i < totalChunks; i++) {
-          screenNode.setPluginData(
-            `${BASELINE_PLUGIN_DATA_KEY}_${i}`,
+          holder.setPluginData(
+            `${primaryKey}_${i}`,
             json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
           );
         }
@@ -2287,9 +2369,10 @@
       if (purgeLegacyKeys) {
         for (const k of LEGACY_BASELINE_KEYS) {
           if (k === BASELINE_PLUGIN_DATA_KEY) continue;
+          const oldScoped = getScopedBaselineKey(k, screenNode.id);
           try {
-            screenNode.setPluginData(k, "");
-            screenNode.setPluginData(`${k}_chunks`, "");
+            holder.setPluginData(oldScoped, "");
+            holder.setPluginData(`${oldScoped}_chunks`, "");
           } catch (_e) {
           }
         }
@@ -2669,11 +2752,7 @@
       if (!node || node.removed) {
         item.completed = true;
         item.completedAt = nowMs;
-        const logItem = state.logItems.find((l) => l.id === item.id);
-        if (logItem) {
-          logItem.completed = true;
-          logItem.completedAt = nowMs;
-        }
+        syncCompletedItemToLogs(state, item);
         changed = true;
         continue;
       }
@@ -2688,11 +2767,7 @@
         if (!hasValidNote) {
           item.completed = true;
           item.completedAt = nowMs;
-          const logItem = state.logItems.find((l) => l.id === item.id);
-          if (logItem) {
-            logItem.completed = true;
-            logItem.completedAt = nowMs;
-          }
+          syncCompletedItemToLogs(state, item);
           changed = true;
         }
       }
@@ -2881,6 +2956,7 @@
             yieldToHost
           );
           const baselineCandidates = loadAllScreenBaselineCandidates(node);
+          await yieldToHost();
           if (baselineCandidates.length === 0) {
             saveScreenBaseline(node, currentSnapshot, true);
             newlyBaselinesCount++;
@@ -2896,6 +2972,7 @@
             filterRules,
             isCompLib
           );
+          await yieldToHost();
           if (chosenKey !== BASELINE_PLUGIN_DATA_KEY && validDiffs.length === 0 && baselineCandidates.length > 1) {
             for (let cIdx = 1; cIdx < baselineCandidates.length; cIdx++) {
               const alt = baselineCandidates[cIdx];
@@ -2978,13 +3055,15 @@
       } else if (allDiffs.length > 0) {
         finishHint = `\u5BF9\u6BD4\u5B8C\u6210\uFF0C\u5171 ${state.pendingItems.length} \u5904\u5F85\u6253\u6807\u6539\u52A8`;
       } else {
-        finishHint = "\u5BF9\u6BD4\u5B8C\u6210\uFF0C\u6682\u65E0\u65B0\u6539\u52A8";
+        finishHint = "\u6CA1\u6709\u53D1\u73B0\u65B0\u6539\u52A8";
       }
       figma.notify(finishHint);
       figma.ui.postMessage({
         type: "ANALYSIS_FINISHED",
         state,
         hint: finishHint,
+        diffsFoundCount: allDiffs.length,
+        newlyBaselinesCount,
         autoExpandFromMini: fromMiniMode
       });
     } catch (_err) {
@@ -3120,19 +3199,7 @@
           devCompletedAt: void 0
         });
         state.followUpItems.unshift(updatedFollowUp);
-        const existingLogIdx = state.logItems.findIndex((l) => l.id === existingFollowUp.id);
-        if (existingLogIdx !== -1) {
-          const existingLog = state.logItems[existingLogIdx];
-          state.logItems.splice(existingLogIdx, 1);
-          state.logItems.unshift(__spreadProps(__spreadValues({}, existingLog), {
-            description: mergedDesc,
-            timestamp: nowFormatted,
-            createdAt: nowMs,
-            completed: false,
-            devCompleted: false,
-            devCompletedAt: void 0
-          }));
-        }
+        syncCompletedItemToLogs(state, updatedFollowUp);
       } else {
         const labelText = formatAnnotationLabel(nowFormatted, rawNewDesc);
         const ok = await setNodeAnnotationSafe(
@@ -3163,23 +3230,7 @@
           createdAt: nowMs,
           completed: false
         };
-        const newLog = {
-          id: recordId,
-          targetNodeId: finalTargetId,
-          targetNodeName: finalTargetName,
-          screenId: first.screenId,
-          screenName: first.screenName,
-          pageName: first.pageName,
-          moduleId: first.moduleId || finalTargetId,
-          moduleName: first.moduleName || finalTargetName,
-          category: itemsInGroup.length === 1 ? first.category : void 0,
-          description: rawNewDesc,
-          timestamp: nowFormatted,
-          createdAt: nowMs,
-          completed: false
-        };
         state.followUpItems.unshift(newFollowUp);
-        state.logItems.unshift(newLog);
       }
     }
     const submittedIdSet = new Set(itemsToSubmit.map((i) => i.id));
@@ -3576,11 +3627,30 @@
       }
       return;
     }
+    if (msg.type === "SAVE_SELECTED_SCOPE") {
+      const screenIds = Array.isArray(msg.screenIds) ? msg.screenIds : [];
+      const uniqueIds = Array.from(new Set(screenIds)).filter(Boolean);
+      if (uniqueIds.length === 0) return;
+      const state = loadGlobalTagState();
+      const currentPageIds = buildQuickAreaCatalog().currentPageScreenIds;
+      const isExactCurrentPage = uniqueIds.length === currentPageIds.length && uniqueIds.every((id) => currentPageIds.includes(id));
+      state.lastSelectedScreenIds = uniqueIds;
+      state.hasCustomAreaSelection = !isExactCurrentPage;
+      saveGlobalTagState(state);
+      const toastMessage = `\u5DF2\u786E\u8BA4\u8303\u56F4\uFF08${uniqueIds.length} \u5F20\u753B\u677F\uFF09`;
+      figma.ui.postMessage({
+        type: "STATE_UPDATED",
+        state,
+        toastMessage
+      });
+      return;
+    }
     if (msg.type === "RESET_BASELINE_TO_CURRENT") {
       if (isAnalyzing) return;
       const state = loadGlobalTagState();
       const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
-      let targetIds = selScreens.length > 0 ? selScreens.map((s) => s.id) : Array.isArray(msg.screenIds) && msg.screenIds.length > 0 ? msg.screenIds : state.lastSelectedScreenIds || [];
+      const explicitIds = Array.isArray(msg.screenIds) ? msg.screenIds : [];
+      let targetIds = msg.forceScreenIds && explicitIds.length > 0 ? explicitIds : selScreens.length > 0 ? selScreens.map((s) => s.id) : explicitIds.length > 0 ? explicitIds : state.lastSelectedScreenIds || [];
       if (targetIds.length === 0) {
         const catalog = buildQuickAreaCatalog();
         targetIds = catalog.currentPageScreenIds;
@@ -3672,7 +3742,9 @@
         figma.ui.postMessage({
           type: "ANALYSIS_FINISHED",
           state,
-          hint
+          hint,
+          diffsFoundCount: 0,
+          newlyBaselinesCount: resetCount
         });
       } catch (_e) {
         figma.ui.postMessage({
@@ -3886,18 +3958,6 @@
             createdAt: nowMs,
             completed: false
           });
-          state.logItems.unshift({
-            id: recordId,
-            targetNodeId: node.id,
-            targetNodeName: cleanNodeName,
-            screenId,
-            screenName,
-            pageName: page.name,
-            description: cleanDesc,
-            timestamp: nowFormatted,
-            createdAt: nowMs,
-            completed: false
-          });
         }
         for (const [, entry] of updatedScreens) {
           entry.base.updatedAt = nowMs;
@@ -3960,18 +4020,7 @@
         followItem.devCompleted = false;
         followItem.devCompletedAt = void 0;
       }
-      const logItem = state.logItems.find((l) => l.id === msg.itemId);
-      if (logItem) {
-        logItem.completed = nextCompleted;
-        logItem.completedAt = nextCompleted ? nowMs : void 0;
-        if (nextCompleted) {
-          logItem.rejectReason = void 0;
-          logItem.rejectedAt = void 0;
-        } else {
-          logItem.devCompleted = false;
-          logItem.devCompletedAt = void 0;
-        }
-      }
+      syncCompletedItemToLogs(state, followItem);
       if (nextCompleted) {
         await setNodeAnnotationSafe(followItem.targetNodeId, null);
       } else {
@@ -4006,13 +4055,7 @@
         item.completedAt = nowMs;
         item.rejectReason = void 0;
         item.rejectedAt = void 0;
-        const logItem = state.logItems.find((l) => l.id === item.id);
-        if (logItem) {
-          logItem.completed = true;
-          logItem.completedAt = nowMs;
-          logItem.rejectReason = void 0;
-          logItem.rejectedAt = void 0;
-        }
+        syncCompletedItemToLogs(state, item);
         await setNodeAnnotationSafe(item.targetNodeId, null);
       }
       saveGlobalTagState(state);
@@ -4043,15 +4086,7 @@
       followItem.completedAt = void 0;
       followItem.rejectReason = reason || "\u672A\u901A\u8FC7\u9A8C\u6536\uFF0C\u8BF7\u5BF9\u7167\u753B\u5E03\u91CD\u6539";
       followItem.rejectedAt = nowMs;
-      const logItem = state.logItems.find((l) => l.id === msg.itemId);
-      if (logItem) {
-        logItem.devCompleted = false;
-        logItem.devCompletedAt = void 0;
-        logItem.completed = false;
-        logItem.completedAt = void 0;
-        logItem.rejectReason = followItem.rejectReason;
-        logItem.rejectedAt = nowMs;
-      }
+      syncCompletedItemToLogs(state, followItem);
       const restoredLabel = formatAnnotationLabel(followItem.timestamp, followItem.description);
       await setNodeAnnotationSafe(followItem.targetNodeId, restoredLabel, void 0, void 0, "todo");
       saveGlobalTagState(state);
