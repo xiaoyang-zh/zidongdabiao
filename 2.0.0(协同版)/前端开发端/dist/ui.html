@@ -942,6 +942,17 @@
       logItems: []
     };
 
+    function postLocateNode(nodeId, moduleId, screenId) {
+      const primary = nodeId || moduleId || screenId || '';
+      if (!primary) return;
+      const fallbacks = [];
+      if (moduleId && moduleId !== primary) fallbacks.push(moduleId);
+      if (screenId && screenId !== primary && !fallbacks.includes(screenId)) fallbacks.push(screenId);
+      parent.postMessage({
+        pluginMessage: { type: 'LOCATE_NODE', nodeId: primary, fallbackNodeIds: fallbacks }
+      }, '*');
+    }
+
     function showToast(msg, undoAction) {
       const el = document.getElementById('iosToast');
       if (!el) return;
@@ -1714,15 +1725,29 @@
           locBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
           locBtn.onclick = (e) => {
             e.stopPropagation();
-            parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+            postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
           };
           tail.appendChild(locBtn);
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'ios-row-tail-btn';
+          delBtn.title = '从当前开发列表移除此条记录';
+          delBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+          delBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (activeQuestionRowId === item.id) activeQuestionRowId = '';
+            appState.followUpItems = (appState.followUpItems || []).filter(i => i.id !== item.id);
+            renderContent();
+            parent.postMessage({ pluginMessage: { type: 'DELETE_DEV_FOLLOWUP_ITEM', itemId: item.id } }, '*');
+          };
+          tail.appendChild(delBtn);
 
           // 点击整行直接定位到画布对应图层（划选复制文字时不误触发）
           row.onclick = () => {
             const selText = window.getSelection ? String(window.getSelection()).trim() : '';
             if (selText.length > 0) return;
-            parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+            postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
           };
 
           row.appendChild(checkHit);
@@ -1788,14 +1813,14 @@
         locBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
         locBtn.onclick = (e) => {
           e.stopPropagation();
-          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+          postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
         };
         tail.appendChild(locBtn);
 
         row.onclick = () => {
           const selText = window.getSelection ? String(window.getSelection()).trim() : '';
           if (selText.length > 0) return;
-          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+          postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
         };
 
         row.appendChild(main);

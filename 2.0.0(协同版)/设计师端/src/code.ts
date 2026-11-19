@@ -1055,6 +1055,109 @@ function findOwningPage(node: BaseNode): PageNode | null {
   return null;
 }
 
+function notifyShort(message: string, timeoutMs: number = 1200): void {
+  const text = String(message || '').trim();
+  if (!text) return;
+  try {
+    figma['notify'](text, { timeout: timeoutMs });
+  } catch (_e) {}
+}
+
+function isNodeChainVisible(node: BaseNode | null): boolean {
+  let curr: BaseNode | null = node;
+  while (curr && curr.type !== 'PAGE' && curr.type !== 'DOCUMENT') {
+    if ('visible' in curr && (curr as any).visible === false) {
+      return false;
+    }
+    curr = curr.parent;
+  }
+  return true;
+}
+
+function trySelectNearestAncestor(startNode: BaseNode | null): SceneNode | null {
+  let curr: BaseNode | null = startNode;
+  while (curr && curr.type !== 'PAGE' && curr.type !== 'DOCUMENT') {
+    if ('visible' in curr) {
+      try {
+        figma.currentPage.selection = [curr as SceneNode];
+        return curr as SceneNode;
+      } catch (_selErr) {}
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
+
+async function resolveVisibleNodeCandidate(
+  rawId: string
+): Promise<{ node: SceneNode; visible: boolean } | null> {
+  if (!rawId) return null;
+  try {
+    const node = await figma.getNodeByIdAsync(rawId);
+    if (!node || (node as any).removed || !('visible' in node)) return null;
+    return { node: node as SceneNode, visible: isNodeChainVisible(node) };
+  } catch (_e) {
+    return null;
+  }
+}
+
+async function locateCanvasNodeSafe(primaryId: string, fallbackIds: string[] = []): Promise<void> {
+  const uniqueIds: string[] = [];
+  for (const id of [primaryId, ...fallbackIds]) {
+    const clean = String(id || '').trim();
+    if (clean && uniqueIds.indexOf(clean) === -1) uniqueIds.push(clean);
+  }
+  if (uniqueIds.length === 0) return;
+
+  let chosen: { node: SceneNode; visible: boolean } | null = null;
+  let usedFallback = false;
+
+  const primary = await resolveVisibleNodeCandidate(uniqueIds[0]);
+  if (primary && primary.visible) {
+    chosen = primary;
+  } else {
+    for (let i = 1; i < uniqueIds.length; i++) {
+      const fb = await resolveVisibleNodeCandidate(uniqueIds[i]);
+      if (fb && fb.visible) {
+        chosen = fb;
+        usedFallback = true;
+        break;
+      }
+    }
+    if (!chosen && primary) {
+      let curr: BaseNode | null = primary.node.parent;
+      while (curr && curr.type !== 'PAGE' && curr.type !== 'DOCUMENT') {
+        if ('visible' in curr && isNodeChainVisible(curr)) {
+          chosen = { node: curr as SceneNode, visible: true };
+          usedFallback = true;
+          break;
+        }
+        curr = curr.parent;
+      }
+    }
+  }
+
+  if (!chosen) {
+    notifyShort('该图层在画布中已被删除');
+    return;
+  }
+
+  try {
+    const owningPage = findOwningPage(chosen.node);
+    if (owningPage && owningPage.id !== figma.currentPage.id) {
+      await figma.setCurrentPageAsync(owningPage);
+    }
+    const selectedNode = trySelectNearestAncestor(chosen.node);
+    const zoomTarget = selectedNode || chosen.node;
+    figma.viewport.scrollAndZoomIntoView([zoomTarget]);
+    if (usedFallback) {
+      notifyShort('原图层已隐藏或移除，已定位到所属区域');
+    }
+  } catch (_e) {
+    notifyShort('无法定位该图层，可能已被删除');
+  }
+}
+
 const loadedPageSectionsCache = new Map<string, AreaPageGroup['sections']>();
 
 function buildQuickAreaCatalog(): {
@@ -1446,7 +1549,7 @@ async function runBackgroundAnalysisOnScreenIds(
   if (isAnalyzing) return;
   const uniqueIds = Array.from(new Set(targetScreenIds)).filter(Boolean);
   if (uniqueIds.length === 0) {
-    figma.notify('请先选择至少一张画板');
+    notifyShort('请先选择至少一张画板');
     figma.ui.postMessage({
       type: 'TOAST_HINT',
       message: '请先选择至少一张画板',
@@ -1688,7 +1791,7 @@ async function runBackgroundAnalysisOnScreenIds(
         allDiffs.length > 0
           ? `已停止对比，保留已发现的 ${state.pendingItems.length} 处改动`
           : '已停止对比';
-      figma.notify(cancelHint);
+      notifyShort(cancelHint);
       figma.ui.postMessage({
         type: 'ANALYSIS_CANCELLED',
         state,
@@ -1707,7 +1810,7 @@ async function runBackgroundAnalysisOnScreenIds(
       finishHint = '没有发现新改动';
     }
 
-    figma.notify(finishHint);
+    notifyShort(finishHint);
     figma.ui.postMessage({
       type: 'ANALYSIS_FINISHED',
       state,
@@ -1747,7 +1850,7 @@ async function runTargetedMiniSelectionAnalysis() {
         ? state.lastSelectedScreenIds
         : buildQuickAreaCatalog().currentPageScreenIds;
     if (fallbackIds.length === 0) {
-      figma.notify('当前页面没有可对比的画板');
+      notifyShort('当前页面没有可对比的画板');
       return;
     }
     await runBackgroundAnalysisOnScreenIds(fallbackIds, undefined, true, 'keep');
@@ -1789,7 +1892,7 @@ async function runTargetedMiniSelectionAnalysis() {
   }
 
   if (owningScreenIds.length === 0) {
-    figma.notify('选中的图层不在画板内');
+    notifyShort('选中的图层不在画板内');
     return;
   }
 
@@ -1807,7 +1910,7 @@ async function executeTaggingForPendingItems(
   forceModuleSummary: boolean = false
 ) {
   if (!itemsToSubmit || itemsToSubmit.length === 0) {
-    figma.notify('请先勾选要打标的改动');
+    notifyShort('请先勾选要打标的改动');
     return;
   }
 
@@ -1981,7 +2084,7 @@ async function executeTaggingForPendingItems(
   const doneToast = `已打标 ${itemsToSubmit.length} 处改动`;
   const undoAction = pushPluginUndoRecord(doneToast, prevStateSnapshot, canvasSnapshots);
   const channelId = ensureSyncChannelId();
-  figma.notify(doneToast);
+  notifyShort(doneToast);
   figma.ui.postMessage({
     type: 'TAG_SUBMIT_SUCCESS',
     state,
@@ -2195,7 +2298,7 @@ figma.ui.onmessage = async (msg: any) => {
   if (msg.type === 'ANALYZE_CURRENT_SELECTION') {
     const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
     if (selScreens.length === 0) {
-      figma.notify('请先在画布中选中画板或图层');
+      notifyShort('请先在画布中选中画板或图层');
       figma.ui.postMessage({
         type: 'TOAST_HINT',
         message: '请先在画布中选中画板或图层',
@@ -2254,24 +2357,10 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'LOCATE_NODE') {
     const nodeId = String(msg.nodeId || '');
-    if (!nodeId) return;
-    try {
-      const node = await figma.getNodeByIdAsync(nodeId);
-      if (!node || (node as any).removed || !('visible' in node)) {
-        figma.notify('该图层在画布中已被删除');
-        return;
-      }
-      const owningPage = findOwningPage(node);
-      if (owningPage && owningPage.id !== figma.currentPage.id) {
-        await figma.setCurrentPageAsync(owningPage);
-      }
-      try {
-        figma.currentPage.selection = [node as SceneNode];
-      } catch (_selErr) {}
-      figma.viewport.scrollAndZoomIntoView([node as SceneNode]);
-    } catch (_e) {
-      figma.notify('无法定位该图层，可能已被删除');
-    }
+    const fallbackNodeIds = Array.isArray(msg.fallbackNodeIds)
+      ? msg.fallbackNodeIds.map((id: any) => String(id || '')).filter(Boolean)
+      : [];
+    await locateCanvasNodeSafe(nodeId, fallbackNodeIds);
     return;
   }
 
@@ -2351,7 +2440,6 @@ figma.ui.onmessage = async (msg: any) => {
       const undoMsg = '已移除此条改动';
       const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
       figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage: undoMsg, undoAction });
-      figma.notify('已移除此条改动（后续再改仍会提醒）');
       await mergePendingItemsIntoBaseline([ignoredItem]);
     }
     return;
@@ -2375,7 +2463,6 @@ figma.ui.onmessage = async (msg: any) => {
       const undoMsg = `已移除 ${toIgnore.length} 处改动`;
       const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
       figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage: undoMsg, undoAction });
-      figma.notify(`已移除这 ${toIgnore.length} 处改动（后续再改仍会提醒）`);
       await mergePendingItemsIntoBaseline(toIgnore);
     }
     return;
@@ -2397,7 +2484,7 @@ figma.ui.onmessage = async (msg: any) => {
       const undoMsg = `已清空 ${count} 处改动`;
       const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
       figma.ui.postMessage({ type: 'STATE_UPDATED', state, toastMessage: undoMsg, undoAction });
-      figma.notify(`已清空 ${count} 处改动，后续从当前画面重新算起`);
+      notifyShort(`已清空 ${count} 处改动，后续从当前画面重新算起`);
       await mergePendingItemsIntoBaseline(toClear, true);
     }
     return;
@@ -2444,7 +2531,7 @@ figma.ui.onmessage = async (msg: any) => {
     }
     const uniqueIds = Array.from(new Set(targetIds)).filter(Boolean);
     if (uniqueIds.length === 0) {
-      figma.notify('请先选择要设为新起点的画板');
+      notifyShort('请先选择要设为新起点的画板');
       return;
     }
 
@@ -2513,7 +2600,7 @@ figma.ui.onmessage = async (msg: any) => {
       if (isAnalysisCancelled) {
         saveGlobalTagState(state);
         const cancelHint = `已停止操作（已记录 ${resetCount} 张画板）`;
-        figma.notify(cancelHint);
+        notifyShort(cancelHint);
         figma.ui.postMessage({
           type: 'ANALYSIS_CANCELLED',
           state,
@@ -2534,7 +2621,7 @@ figma.ui.onmessage = async (msg: any) => {
       saveGlobalTagState(state);
 
       const hint = `已将 ${resetCount} 张画板设为新起点，后续修改点「刷新」即可查看变化`;
-      figma.notify(hint);
+      notifyShort(hint);
       figma.ui.postMessage({
         type: 'ANALYSIS_FINISHED',
         state,
@@ -2592,7 +2679,7 @@ figma.ui.onmessage = async (msg: any) => {
       state,
       toastMessage: savedMsg,
     });
-    figma.notify(savedMsg);
+    notifyShort(savedMsg);
     if (removedByNewRule.length > 0) {
       await mergePendingItemsIntoBaseline(removedByNewRule);
     }
@@ -2625,7 +2712,7 @@ figma.ui.onmessage = async (msg: any) => {
       state,
       toastMessage: blockToast,
     });
-    figma.notify(blockToast);
+    notifyShort(blockToast);
     if (removedItems.length > 0) {
       await mergePendingItemsIntoBaseline(removedItems);
     }
@@ -2666,7 +2753,7 @@ figma.ui.onmessage = async (msg: any) => {
     try {
       const selection = figma.currentPage.selection;
       if (!selection || selection.length === 0) {
-        figma.notify('请先在画布中选中带有备注的图层');
+        notifyShort('请先在画布中选中带有备注的图层');
         figma.ui.postMessage({
           type: 'TOAST_HINT',
           message: '请先在画布中选中带有备注的图层',
@@ -2728,7 +2815,7 @@ figma.ui.onmessage = async (msg: any) => {
       }
 
       if (annotatedNodes.length === 0) {
-        figma.notify('选中的图层还没有 Figma 备注，添加备注后再点「手动打标」');
+        notifyShort('选中的图层还没有 Figma 备注，添加备注后再点「手动打标」');
         figma.ui.postMessage({
           type: 'TOAST_HINT',
           message: '选中的图层还没有 Figma 备注，添加备注后再点「手动打标」',
@@ -2809,7 +2896,7 @@ figma.ui.onmessage = async (msg: any) => {
       saveUserPhraseMemory(phraseMemory);
       const channelId = ensureSyncChannelId();
       const manualToast = `已将 ${annotatedNodes.length} 条备注收入「跟进」列表`;
-      figma.notify(manualToast);
+      notifyShort(manualToast);
       figma.ui.postMessage({
         type: 'MANUAL_TAG_SUCCESS',
         state,
@@ -2818,7 +2905,7 @@ figma.ui.onmessage = async (msg: any) => {
         designerSyncPayload: buildDesignerSyncPayload(state, channelId),
       });
     } catch (_err) {
-      figma.notify('手动打标未完成，请重试');
+      notifyShort('手动打标未完成，请重试');
       figma.ui.postMessage({
         type: 'TOAST_HINT',
         message: '手动打标未完成，请重试',
@@ -2839,7 +2926,7 @@ figma.ui.onmessage = async (msg: any) => {
     state.pendingItems = state.pendingItems.filter((item) => item.screenId !== screenId);
     saveGlobalTagState(state);
     const sName = node.name || '当前画板';
-    figma.notify(`已将「${sName}」设为新起点`);
+    notifyShort(`已将「${sName}」设为新起点`);
     figma.ui.postMessage({
       type: 'STATE_UPDATED',
       state,
@@ -2880,7 +2967,7 @@ figma.ui.onmessage = async (msg: any) => {
     const toastMessage = nextCompleted ? '验收通过，画布备注已移除' : '已恢复为待改，画布备注已挂回';
     const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
     const channelId = ensureSyncChannelId();
-    figma.notify(toastMessage);
+    notifyShort(toastMessage);
     figma.ui.postMessage({
       type: 'STATE_UPDATED',
       state,
@@ -2915,7 +3002,7 @@ figma.ui.onmessage = async (msg: any) => {
     const toastMessage = `已全部验收通过 ${targets.length} 项`;
     const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
     const channelId = ensureSyncChannelId();
-    figma.notify(toastMessage);
+    notifyShort(toastMessage);
     figma.ui.postMessage({
       type: 'STATE_UPDATED',
       state,
@@ -2953,7 +3040,7 @@ figma.ui.onmessage = async (msg: any) => {
     const toastMessage = reason ? `已退回重改（${reason}）` : '已退回「待改」';
     const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
     const channelId = ensureSyncChannelId();
-    figma.notify(toastMessage);
+    notifyShort(toastMessage);
     figma.ui.postMessage({
       type: 'STATE_UPDATED',
       state,
@@ -2993,7 +3080,7 @@ figma.ui.onmessage = async (msg: any) => {
 
       const channelId = ensureSyncChannelId();
       const toastMessage = '已撤回上一步操作';
-      figma.notify(toastMessage);
+      notifyShort(toastMessage);
       figma.ui.postMessage({
         type: 'STATE_UPDATED',
         state: prevState,
@@ -3049,7 +3136,7 @@ figma.ui.onmessage = async (msg: any) => {
         : '前端暂无新更新';
     }
 
-    if (toastMessage) figma.notify(toastMessage);
+    if (toastMessage) notifyShort(toastMessage);
     figma.ui.postMessage({
       type: 'FRONTEND_SYNC_APPLIED',
       state,
@@ -3073,7 +3160,7 @@ figma.ui.onmessage = async (msg: any) => {
     const newDesc = String(msg.description || '').trim();
     if (!newDesc) return;
     if (!followItem) {
-      figma.notify('未找到对应的跟进记录，请先刷新后重试');
+      notifyShort('未找到对应的跟进记录，请先刷新后重试');
       figma.ui.postMessage({
         type: 'STATE_UPDATED',
         state,
@@ -3097,7 +3184,7 @@ figma.ui.onmessage = async (msg: any) => {
       );
       if (!canvasOk) {
         const failToast = '未能同步到画布备注（该图层可能被锁定或属于组件实例受限子节点）';
-        figma.notify(failToast);
+        notifyShort(failToast);
         figma.ui.postMessage({
           type: 'STATE_UPDATED',
           state,
@@ -3127,12 +3214,46 @@ figma.ui.onmessage = async (msg: any) => {
     saveUserPhraseMemory(nextMem);
     const channelId = ensureSyncChannelId();
     const okToast = !followItem.completed ? '已同步更新画布备注' : '已更新记录';
-    figma.notify(okToast);
+    notifyShort(okToast);
     figma.ui.postMessage({
       type: 'STATE_UPDATED',
       state,
       phraseMemory: nextMem,
       toastMessage: okToast,
+      designerSyncPayload: buildDesignerSyncPayload(state, channelId),
+    });
+    return;
+  }
+
+  // 从跟进列表删除单条记录（未完事项一并移除画布标注，支持撤回并同步前端）
+  if (msg.type === 'DELETE_FOLLOWUP_ITEM') {
+    const state = loadGlobalTagState();
+    const prevStateSnapshot: PageTagState = JSON.parse(JSON.stringify(state));
+    const itemId = String(msg.itemId || '');
+    const targetNodeId = String(msg.targetNodeId || '');
+    let idx = state.followUpItems.findIndex((i) => i.id === itemId);
+    if (idx === -1 && targetNodeId) {
+      idx = state.followUpItems.findIndex((i) => i.targetNodeId === targetNodeId);
+    }
+    if (idx === -1) return;
+
+    const [removedItem] = state.followUpItems.splice(idx, 1);
+    const snapIds = Array.from(new Set([removedItem.targetNodeId, targetNodeId].filter(Boolean)));
+    const canvasSnapshots = !removedItem.completed ? await captureCanvasAnnotations(snapIds) : [];
+
+    if (!removedItem.completed && removedItem.targetNodeId) {
+      await setNodeAnnotationSafe(removedItem.targetNodeId, null);
+    }
+
+    saveGlobalTagState(state);
+    const toastMessage = '已删除此条跟进';
+    const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+    const channelId = ensureSyncChannelId();
+    figma.ui.postMessage({
+      type: 'STATE_UPDATED',
+      state,
+      toastMessage,
+      undoAction,
       designerSyncPayload: buildDesignerSyncPayload(state, channelId),
     });
     return;

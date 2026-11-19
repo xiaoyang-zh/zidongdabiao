@@ -2806,6 +2806,17 @@
       }, undoAction && undoAction.undoId ? 4200 : 1800);
     }
 
+    function postLocateNode(nodeId, moduleId, screenId) {
+      const primary = nodeId || moduleId || screenId || '';
+      if (!primary) return;
+      const fallbacks = [];
+      if (moduleId && moduleId !== primary) fallbacks.push(moduleId);
+      if (screenId && screenId !== primary && !fallbacks.includes(screenId)) fallbacks.push(screenId);
+      parent.postMessage({
+        pluginMessage: { type: 'LOCATE_NODE', nodeId: primary, fallbackNodeIds: fallbacks }
+      }, '*');
+    }
+
     /**
      * 仅对改后的「最终目标新值」做纯视觉高亮（不挂任何点击事件，保持零卡顿）
      */
@@ -4007,7 +4018,8 @@
         btnLocateGroup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
         btnLocateGroup.onclick = (e) => {
           e.stopPropagation();
-          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: group.targetNodeId } }, '*');
+          const firstItem = group.items[0] || {};
+          postLocateNode(group.targetNodeId, firstItem.moduleId, firstItem.screenId);
         };
 
         const btnIgnoreGroup = document.createElement('button');
@@ -4071,7 +4083,7 @@
             labelHtml: `${svgLocate}<span>定位到画布</span>`,
             tip: '在画布中选中并放大显示该位置',
             onClick: () => {
-              parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: group.targetNodeId } }, '*');
+              postLocateNode(group.targetNodeId, firstItem.moduleId, firstScreenId);
             }
           });
           ctxItems.push({
@@ -4273,7 +4285,7 @@
             btnLocateItem.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
             btnLocateItem.onclick = (e) => {
               e.stopPropagation();
-              parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+              postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
             };
 
             const btnIgnoreItem = document.createElement('button');
@@ -4326,7 +4338,7 @@
                 labelHtml: `${svgLocate}<span>定位到画布</span>`,
                 tip: '在画布中选中并放大显示该图层',
                 onClick: () => {
-                  parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+                  postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
                 }
               });
               ctxItems.push({
@@ -4917,13 +4929,36 @@
         }
 
         const btnLocate = document.createElement('button');
+        btnLocate.type = 'button';
         btnLocate.className = 'ios-row-tail-btn';
         btnLocate.setAttribute('data-tip', '在画布中定位到此图层');
         btnLocate.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
-        btnLocate.onclick = () => {
-          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+        btnLocate.onclick = (e) => {
+          e.stopPropagation();
+          postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
         };
         tail.appendChild(btnLocate);
+
+        const btnDelete = document.createElement('button');
+        btnDelete.type = 'button';
+        btnDelete.className = 'ios-row-tail-btn';
+        btnDelete.setAttribute('data-tip', '删除此条跟进记录（未完事项将同时移除画布备注）');
+        btnDelete.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+        btnDelete.onclick = (e) => {
+          e.stopPropagation();
+          if (editingFollowUpId === item.id) editingFollowUpId = '';
+          if (activeRejectRowId === item.id) activeRejectRowId = '';
+          appState.followUpItems = (appState.followUpItems || []).filter(i => i.id !== item.id);
+          updateUI();
+          parent.postMessage({
+            pluginMessage: {
+              type: 'DELETE_FOLLOWUP_ITEM',
+              itemId: item.id,
+              targetNodeId: item.targetNodeId,
+            },
+          }, '*');
+        };
+        tail.appendChild(btnDelete);
 
         row.appendChild(checkHit);
         row.appendChild(main);
@@ -5763,7 +5798,7 @@
         btnLoc.setAttribute('data-tip', '在画布中定位到此图层');
         btnLoc.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`;
         btnLoc.onclick = () => {
-          parent.postMessage({ pluginMessage: { type: 'LOCATE_NODE', nodeId: item.targetNodeId } }, '*');
+          postLocateNode(item.targetNodeId, item.moduleId, item.screenId);
         };
         tail.appendChild(btnLoc);
 

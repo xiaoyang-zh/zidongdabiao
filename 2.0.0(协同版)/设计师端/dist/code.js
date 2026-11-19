@@ -2740,6 +2740,100 @@
     }
     return null;
   }
+  function notifyShort(message, timeoutMs = 1200) {
+    const text = String(message || "").trim();
+    if (!text) return;
+    try {
+      figma["notify"](text, { timeout: timeoutMs });
+    } catch (_e) {
+    }
+  }
+  function isNodeChainVisible(node) {
+    let curr = node;
+    while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT") {
+      if ("visible" in curr && curr.visible === false) {
+        return false;
+      }
+      curr = curr.parent;
+    }
+    return true;
+  }
+  function trySelectNearestAncestor(startNode) {
+    let curr = startNode;
+    while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT") {
+      if ("visible" in curr) {
+        try {
+          figma.currentPage.selection = [curr];
+          return curr;
+        } catch (_selErr) {
+        }
+      }
+      curr = curr.parent;
+    }
+    return null;
+  }
+  async function resolveVisibleNodeCandidate(rawId) {
+    if (!rawId) return null;
+    try {
+      const node = await figma.getNodeByIdAsync(rawId);
+      if (!node || node.removed || !("visible" in node)) return null;
+      return { node, visible: isNodeChainVisible(node) };
+    } catch (_e) {
+      return null;
+    }
+  }
+  async function locateCanvasNodeSafe(primaryId, fallbackIds = []) {
+    const uniqueIds = [];
+    for (const id of [primaryId, ...fallbackIds]) {
+      const clean = String(id || "").trim();
+      if (clean && uniqueIds.indexOf(clean) === -1) uniqueIds.push(clean);
+    }
+    if (uniqueIds.length === 0) return;
+    let chosen = null;
+    let usedFallback = false;
+    const primary = await resolveVisibleNodeCandidate(uniqueIds[0]);
+    if (primary && primary.visible) {
+      chosen = primary;
+    } else {
+      for (let i = 1; i < uniqueIds.length; i++) {
+        const fb = await resolveVisibleNodeCandidate(uniqueIds[i]);
+        if (fb && fb.visible) {
+          chosen = fb;
+          usedFallback = true;
+          break;
+        }
+      }
+      if (!chosen && primary) {
+        let curr = primary.node.parent;
+        while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT") {
+          if ("visible" in curr && isNodeChainVisible(curr)) {
+            chosen = { node: curr, visible: true };
+            usedFallback = true;
+            break;
+          }
+          curr = curr.parent;
+        }
+      }
+    }
+    if (!chosen) {
+      notifyShort("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
+      return;
+    }
+    try {
+      const owningPage = findOwningPage(chosen.node);
+      if (owningPage && owningPage.id !== figma.currentPage.id) {
+        await figma.setCurrentPageAsync(owningPage);
+      }
+      const selectedNode = trySelectNearestAncestor(chosen.node);
+      const zoomTarget = selectedNode || chosen.node;
+      figma.viewport.scrollAndZoomIntoView([zoomTarget]);
+      if (usedFallback) {
+        notifyShort("\u539F\u56FE\u5C42\u5DF2\u9690\u85CF\u6216\u79FB\u9664\uFF0C\u5DF2\u5B9A\u4F4D\u5230\u6240\u5C5E\u533A\u57DF");
+      }
+    } catch (_e) {
+      notifyShort("\u65E0\u6CD5\u5B9A\u4F4D\u8BE5\u56FE\u5C42\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664");
+    }
+  }
   var loadedPageSectionsCache = /* @__PURE__ */ new Map();
   function buildQuickAreaCatalog() {
     const pages = [];
@@ -3055,7 +3149,7 @@
     if (isAnalyzing) return;
     const uniqueIds = Array.from(new Set(targetScreenIds)).filter(Boolean);
     if (uniqueIds.length === 0) {
-      figma.notify("\u8BF7\u5148\u9009\u62E9\u81F3\u5C11\u4E00\u5F20\u753B\u677F");
+      notifyShort("\u8BF7\u5148\u9009\u62E9\u81F3\u5C11\u4E00\u5F20\u753B\u677F");
       figma.ui.postMessage({
         type: "TOAST_HINT",
         message: "\u8BF7\u5148\u9009\u62E9\u81F3\u5C11\u4E00\u5F20\u753B\u677F"
@@ -3254,7 +3348,7 @@
       }
       if (isAnalysisCancelled) {
         const cancelHint = allDiffs.length > 0 ? `\u5DF2\u505C\u6B62\u5BF9\u6BD4\uFF0C\u4FDD\u7559\u5DF2\u53D1\u73B0\u7684 ${state.pendingItems.length} \u5904\u6539\u52A8` : "\u5DF2\u505C\u6B62\u5BF9\u6BD4";
-        figma.notify(cancelHint);
+        notifyShort(cancelHint);
         figma.ui.postMessage({
           type: "ANALYSIS_CANCELLED",
           state,
@@ -3271,7 +3365,7 @@
       } else {
         finishHint = "\u6CA1\u6709\u53D1\u73B0\u65B0\u6539\u52A8";
       }
-      figma.notify(finishHint);
+      notifyShort(finishHint);
       figma.ui.postMessage({
         type: "ANALYSIS_FINISHED",
         state,
@@ -3302,7 +3396,7 @@
       const state = loadGlobalTagState();
       const fallbackIds = state.hasCustomAreaSelection && state.lastSelectedScreenIds && state.lastSelectedScreenIds.length > 0 ? state.lastSelectedScreenIds : buildQuickAreaCatalog().currentPageScreenIds;
       if (fallbackIds.length === 0) {
-        figma.notify("\u5F53\u524D\u9875\u9762\u6CA1\u6709\u53EF\u5BF9\u6BD4\u7684\u753B\u677F");
+        notifyShort("\u5F53\u524D\u9875\u9762\u6CA1\u6709\u53EF\u5BF9\u6BD4\u7684\u753B\u677F");
         return;
       }
       await runBackgroundAnalysisOnScreenIds(fallbackIds, void 0, true, "keep");
@@ -3340,14 +3434,14 @@
       }
     }
     if (owningScreenIds.length === 0) {
-      figma.notify("\u9009\u4E2D\u7684\u56FE\u5C42\u4E0D\u5728\u753B\u677F\u5185");
+      notifyShort("\u9009\u4E2D\u7684\u56FE\u5C42\u4E0D\u5728\u753B\u677F\u5185");
       return;
     }
     await runBackgroundAnalysisOnScreenIds(owningScreenIds, allowedNodeIds, true);
   }
   async function executeTaggingForPendingItems(itemsToSubmit, forceModuleSummary = false) {
     if (!itemsToSubmit || itemsToSubmit.length === 0) {
-      figma.notify("\u8BF7\u5148\u52FE\u9009\u8981\u6253\u6807\u7684\u6539\u52A8");
+      notifyShort("\u8BF7\u5148\u52FE\u9009\u8981\u6253\u6807\u7684\u6539\u52A8");
       return;
     }
     const state = loadGlobalTagState();
@@ -3487,7 +3581,7 @@
     const doneToast = `\u5DF2\u6253\u6807 ${itemsToSubmit.length} \u5904\u6539\u52A8`;
     const undoAction = pushPluginUndoRecord(doneToast, prevStateSnapshot, canvasSnapshots);
     const channelId = ensureSyncChannelId();
-    figma.notify(doneToast);
+    notifyShort(doneToast);
     figma.ui.postMessage({
       type: "TAG_SUBMIT_SUCCESS",
       state,
@@ -3686,7 +3780,7 @@
     if (msg.type === "ANALYZE_CURRENT_SELECTION") {
       const selScreens = resolveScreensFromSelection(figma.currentPage.selection);
       if (selScreens.length === 0) {
-        figma.notify("\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u753B\u677F\u6216\u56FE\u5C42");
+        notifyShort("\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u753B\u677F\u6216\u56FE\u5C42");
         figma.ui.postMessage({
           type: "TOAST_HINT",
           message: "\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u753B\u677F\u6216\u56FE\u5C42"
@@ -3732,25 +3826,8 @@
     }
     if (msg.type === "LOCATE_NODE") {
       const nodeId = String(msg.nodeId || "");
-      if (!nodeId) return;
-      try {
-        const node = await figma.getNodeByIdAsync(nodeId);
-        if (!node || node.removed || !("visible" in node)) {
-          figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
-          return;
-        }
-        const owningPage = findOwningPage(node);
-        if (owningPage && owningPage.id !== figma.currentPage.id) {
-          await figma.setCurrentPageAsync(owningPage);
-        }
-        try {
-          figma.currentPage.selection = [node];
-        } catch (_selErr) {
-        }
-        figma.viewport.scrollAndZoomIntoView([node]);
-      } catch (_e) {
-        figma.notify("\u65E0\u6CD5\u5B9A\u4F4D\u8BE5\u56FE\u5C42\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664");
-      }
+      const fallbackNodeIds = Array.isArray(msg.fallbackNodeIds) ? msg.fallbackNodeIds.map((id) => String(id || "")).filter(Boolean) : [];
+      await locateCanvasNodeSafe(nodeId, fallbackNodeIds);
       return;
     }
     if (msg.type === "TOGGLE_PENDING_CHECK") {
@@ -3824,7 +3901,6 @@
         const undoMsg = "\u5DF2\u79FB\u9664\u6B64\u6761\u6539\u52A8";
         const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
         figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage: undoMsg, undoAction });
-        figma.notify("\u5DF2\u79FB\u9664\u6B64\u6761\u6539\u52A8\uFF08\u540E\u7EED\u518D\u6539\u4ECD\u4F1A\u63D0\u9192\uFF09");
         await mergePendingItemsIntoBaseline([ignoredItem]);
       }
       return;
@@ -3846,7 +3922,6 @@
         const undoMsg = `\u5DF2\u79FB\u9664 ${toIgnore.length} \u5904\u6539\u52A8`;
         const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
         figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage: undoMsg, undoAction });
-        figma.notify(`\u5DF2\u79FB\u9664\u8FD9 ${toIgnore.length} \u5904\u6539\u52A8\uFF08\u540E\u7EED\u518D\u6539\u4ECD\u4F1A\u63D0\u9192\uFF09`);
         await mergePendingItemsIntoBaseline(toIgnore);
       }
       return;
@@ -3867,7 +3942,7 @@
         const undoMsg = `\u5DF2\u6E05\u7A7A ${count} \u5904\u6539\u52A8`;
         const undoAction = pushPluginUndoRecord(undoMsg, prevStateSnapshot, []);
         figma.ui.postMessage({ type: "STATE_UPDATED", state, toastMessage: undoMsg, undoAction });
-        figma.notify(`\u5DF2\u6E05\u7A7A ${count} \u5904\u6539\u52A8\uFF0C\u540E\u7EED\u4ECE\u5F53\u524D\u753B\u9762\u91CD\u65B0\u7B97\u8D77`);
+        notifyShort(`\u5DF2\u6E05\u7A7A ${count} \u5904\u6539\u52A8\uFF0C\u540E\u7EED\u4ECE\u5F53\u524D\u753B\u9762\u91CD\u65B0\u7B97\u8D77`);
         await mergePendingItemsIntoBaseline(toClear, true);
       }
       return;
@@ -3902,7 +3977,7 @@
       }
       const uniqueIds = Array.from(new Set(targetIds)).filter(Boolean);
       if (uniqueIds.length === 0) {
-        figma.notify("\u8BF7\u5148\u9009\u62E9\u8981\u8BBE\u4E3A\u65B0\u8D77\u70B9\u7684\u753B\u677F");
+        notifyShort("\u8BF7\u5148\u9009\u62E9\u8981\u8BBE\u4E3A\u65B0\u8D77\u70B9\u7684\u753B\u677F");
         return;
       }
       isAnalyzing = true;
@@ -3964,7 +4039,7 @@
         if (isAnalysisCancelled) {
           saveGlobalTagState(state);
           const cancelHint = `\u5DF2\u505C\u6B62\u64CD\u4F5C\uFF08\u5DF2\u8BB0\u5F55 ${resetCount} \u5F20\u753B\u677F\uFF09`;
-          figma.notify(cancelHint);
+          notifyShort(cancelHint);
           figma.ui.postMessage({
             type: "ANALYSIS_CANCELLED",
             state,
@@ -3983,7 +4058,7 @@
         };
         saveGlobalTagState(state);
         const hint = `\u5DF2\u5C06 ${resetCount} \u5F20\u753B\u677F\u8BBE\u4E3A\u65B0\u8D77\u70B9\uFF0C\u540E\u7EED\u4FEE\u6539\u70B9\u300C\u5237\u65B0\u300D\u5373\u53EF\u67E5\u770B\u53D8\u5316`;
-        figma.notify(hint);
+        notifyShort(hint);
         figma.ui.postMessage({
           type: "ANALYSIS_FINISHED",
           state,
@@ -4028,7 +4103,7 @@
         state,
         toastMessage: savedMsg
       });
-      figma.notify(savedMsg);
+      notifyShort(savedMsg);
       if (removedByNewRule.length > 0) {
         await mergePendingItemsIntoBaseline(removedByNewRule);
       }
@@ -4058,7 +4133,7 @@
         state,
         toastMessage: blockToast
       });
-      figma.notify(blockToast);
+      notifyShort(blockToast);
       if (removedItems.length > 0) {
         await mergePendingItemsIntoBaseline(removedItems);
       }
@@ -4092,7 +4167,7 @@
       try {
         const selection = figma.currentPage.selection;
         if (!selection || selection.length === 0) {
-          figma.notify("\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u5E26\u6709\u5907\u6CE8\u7684\u56FE\u5C42");
+          notifyShort("\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u5E26\u6709\u5907\u6CE8\u7684\u56FE\u5C42");
           figma.ui.postMessage({
             type: "TOAST_HINT",
             message: "\u8BF7\u5148\u5728\u753B\u5E03\u4E2D\u9009\u4E2D\u5E26\u6709\u5907\u6CE8\u7684\u56FE\u5C42"
@@ -4142,7 +4217,7 @@
           }
         }
         if (annotatedNodes.length === 0) {
-          figma.notify("\u9009\u4E2D\u7684\u56FE\u5C42\u8FD8\u6CA1\u6709 Figma \u5907\u6CE8\uFF0C\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u300C\u624B\u52A8\u6253\u6807\u300D");
+          notifyShort("\u9009\u4E2D\u7684\u56FE\u5C42\u8FD8\u6CA1\u6709 Figma \u5907\u6CE8\uFF0C\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u300C\u624B\u52A8\u6253\u6807\u300D");
           figma.ui.postMessage({
             type: "TOAST_HINT",
             message: "\u9009\u4E2D\u7684\u56FE\u5C42\u8FD8\u6CA1\u6709 Figma \u5907\u6CE8\uFF0C\u6DFB\u52A0\u5907\u6CE8\u540E\u518D\u70B9\u300C\u624B\u52A8\u6253\u6807\u300D"
@@ -4212,7 +4287,7 @@
         saveUserPhraseMemory(phraseMemory);
         const channelId = ensureSyncChannelId();
         const manualToast = `\u5DF2\u5C06 ${annotatedNodes.length} \u6761\u5907\u6CE8\u6536\u5165\u300C\u8DDF\u8FDB\u300D\u5217\u8868`;
-        figma.notify(manualToast);
+        notifyShort(manualToast);
         figma.ui.postMessage({
           type: "MANUAL_TAG_SUCCESS",
           state,
@@ -4221,7 +4296,7 @@
           designerSyncPayload: buildDesignerSyncPayload(state, channelId)
         });
       } catch (_err) {
-        figma.notify("\u624B\u52A8\u6253\u6807\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5");
+        notifyShort("\u624B\u52A8\u6253\u6807\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5");
         figma.ui.postMessage({
           type: "TOAST_HINT",
           message: "\u624B\u52A8\u6253\u6807\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5"
@@ -4240,7 +4315,7 @@
       state.pendingItems = state.pendingItems.filter((item) => item.screenId !== screenId);
       saveGlobalTagState(state);
       const sName = node.name || "\u5F53\u524D\u753B\u677F";
-      figma.notify(`\u5DF2\u5C06\u300C${sName}\u300D\u8BBE\u4E3A\u65B0\u8D77\u70B9`);
+      notifyShort(`\u5DF2\u5C06\u300C${sName}\u300D\u8BBE\u4E3A\u65B0\u8D77\u70B9`);
       figma.ui.postMessage({
         type: "STATE_UPDATED",
         state,
@@ -4276,7 +4351,7 @@
       const toastMessage = nextCompleted ? "\u9A8C\u6536\u901A\u8FC7\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u79FB\u9664" : "\u5DF2\u6062\u590D\u4E3A\u5F85\u6539\uFF0C\u753B\u5E03\u5907\u6CE8\u5DF2\u6302\u56DE";
       const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
       const channelId = ensureSyncChannelId();
-      figma.notify(toastMessage);
+      notifyShort(toastMessage);
       figma.ui.postMessage({
         type: "STATE_UPDATED",
         state,
@@ -4307,7 +4382,7 @@
       const toastMessage = `\u5DF2\u5168\u90E8\u9A8C\u6536\u901A\u8FC7 ${targets.length} \u9879`;
       const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
       const channelId = ensureSyncChannelId();
-      figma.notify(toastMessage);
+      notifyShort(toastMessage);
       figma.ui.postMessage({
         type: "STATE_UPDATED",
         state,
@@ -4338,7 +4413,7 @@
       const toastMessage = reason ? `\u5DF2\u9000\u56DE\u91CD\u6539\uFF08${reason}\uFF09` : "\u5DF2\u9000\u56DE\u300C\u5F85\u6539\u300D";
       const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
       const channelId = ensureSyncChannelId();
-      figma.notify(toastMessage);
+      notifyShort(toastMessage);
       figma.ui.postMessage({
         type: "STATE_UPDATED",
         state,
@@ -4373,7 +4448,7 @@
         }
         const channelId = ensureSyncChannelId();
         const toastMessage = "\u5DF2\u64A4\u56DE\u4E0A\u4E00\u6B65\u64CD\u4F5C";
-        figma.notify(toastMessage);
+        notifyShort(toastMessage);
         figma.ui.postMessage({
           type: "STATE_UPDATED",
           state: prevState,
@@ -4415,7 +4490,7 @@
         const totalVerify = state.followUpItems.filter((i) => !i.completed && i.devCompleted).length;
         toastMessage = msg.silent ? "" : totalVerify > 0 ? `\u5DF2\u662F\u6700\u65B0\u8FDB\u5EA6\uFF08\u5F53\u524D\u5171 ${totalVerify} \u9879\u5F85\u9A8C\u6536\uFF09` : "\u524D\u7AEF\u6682\u65E0\u65B0\u66F4\u65B0";
       }
-      if (toastMessage) figma.notify(toastMessage);
+      if (toastMessage) notifyShort(toastMessage);
       figma.ui.postMessage({
         type: "FRONTEND_SYNC_APPLIED",
         state,
@@ -4433,7 +4508,7 @@
       const newDesc = String(msg.description || "").trim();
       if (!newDesc) return;
       if (!followItem) {
-        figma.notify("\u672A\u627E\u5230\u5BF9\u5E94\u7684\u8DDF\u8FDB\u8BB0\u5F55\uFF0C\u8BF7\u5148\u5237\u65B0\u540E\u91CD\u8BD5");
+        notifyShort("\u672A\u627E\u5230\u5BF9\u5E94\u7684\u8DDF\u8FDB\u8BB0\u5F55\uFF0C\u8BF7\u5148\u5237\u65B0\u540E\u91CD\u8BD5");
         figma.ui.postMessage({
           type: "STATE_UPDATED",
           state,
@@ -4456,7 +4531,7 @@
         );
         if (!canvasOk) {
           const failToast = "\u672A\u80FD\u540C\u6B65\u5230\u753B\u5E03\u5907\u6CE8\uFF08\u8BE5\u56FE\u5C42\u53EF\u80FD\u88AB\u9501\u5B9A\u6216\u5C5E\u4E8E\u7EC4\u4EF6\u5B9E\u4F8B\u53D7\u9650\u5B50\u8282\u70B9\uFF09";
-          figma.notify(failToast);
+          notifyShort(failToast);
           figma.ui.postMessage({
             type: "STATE_UPDATED",
             state,
@@ -4483,12 +4558,41 @@
       saveUserPhraseMemory(nextMem);
       const channelId = ensureSyncChannelId();
       const okToast = !followItem.completed ? "\u5DF2\u540C\u6B65\u66F4\u65B0\u753B\u5E03\u5907\u6CE8" : "\u5DF2\u66F4\u65B0\u8BB0\u5F55";
-      figma.notify(okToast);
+      notifyShort(okToast);
       figma.ui.postMessage({
         type: "STATE_UPDATED",
         state,
         phraseMemory: nextMem,
         toastMessage: okToast,
+        designerSyncPayload: buildDesignerSyncPayload(state, channelId)
+      });
+      return;
+    }
+    if (msg.type === "DELETE_FOLLOWUP_ITEM") {
+      const state = loadGlobalTagState();
+      const prevStateSnapshot = JSON.parse(JSON.stringify(state));
+      const itemId = String(msg.itemId || "");
+      const targetNodeId = String(msg.targetNodeId || "");
+      let idx = state.followUpItems.findIndex((i) => i.id === itemId);
+      if (idx === -1 && targetNodeId) {
+        idx = state.followUpItems.findIndex((i) => i.targetNodeId === targetNodeId);
+      }
+      if (idx === -1) return;
+      const [removedItem] = state.followUpItems.splice(idx, 1);
+      const snapIds = Array.from(new Set([removedItem.targetNodeId, targetNodeId].filter(Boolean)));
+      const canvasSnapshots = !removedItem.completed ? await captureCanvasAnnotations(snapIds) : [];
+      if (!removedItem.completed && removedItem.targetNodeId) {
+        await setNodeAnnotationSafe(removedItem.targetNodeId, null);
+      }
+      saveGlobalTagState(state);
+      const toastMessage = "\u5DF2\u5220\u9664\u6B64\u6761\u8DDF\u8FDB";
+      const undoAction = pushPluginUndoRecord(toastMessage, prevStateSnapshot, canvasSnapshots);
+      const channelId = ensureSyncChannelId();
+      figma.ui.postMessage({
+        type: "STATE_UPDATED",
+        state,
+        toastMessage,
+        undoAction,
         designerSyncPayload: buildDesignerSyncPayload(state, channelId)
       });
       return;

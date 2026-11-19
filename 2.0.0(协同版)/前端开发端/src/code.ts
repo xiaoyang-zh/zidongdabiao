@@ -17,6 +17,7 @@ const MINI_WIDTH = 86;
 const MINI_HEIGHT = 40;
 const LOCAL_DEV_DONE_STORAGE_KEY = 'ios27_dev_local_done_map_v200';
 const LOCAL_DEV_QUESTION_STORAGE_KEY = 'ios27_dev_local_question_map_v200';
+const LOCAL_DEV_HIDDEN_STORAGE_KEY = 'ios27_dev_local_hidden_map_v200';
 const LOCAL_DESIGNER_SYNC_STORAGE_KEY = 'ios27_dev_local_designer_sync_v200';
 const LOCAL_DESIGNER_FEED_STORAGE_KEY = 'ios27_dev_local_designer_feed_v200';
 
@@ -33,6 +34,7 @@ interface DevUndoRecord {
   prevDoneMapJson: string;
   prevQuestionMapJson: string;
   prevDesignerMapJson: string;
+  prevHiddenMapJson?: string;
 }
 
 const devUndoStack: DevUndoRecord[] = [];
@@ -138,6 +140,10 @@ async function loadDeveloperViewState(): Promise<{
     LOCAL_DEV_QUESTION_STORAGE_KEY,
     syncChannelId
   );
+  const localHiddenMap = await loadChannelMap<number>(
+    LOCAL_DEV_HIDDEN_STORAGE_KEY,
+    syncChannelId
+  );
   const designerSyncMap = await loadChannelMap<any>(
     LOCAL_DESIGNER_SYNC_STORAGE_KEY,
     syncChannelId
@@ -233,6 +239,11 @@ async function loadDeveloperViewState(): Promise<{
     if (Array.isArray(parsed.followUpItems)) {
       for (const item of parsed.followUpItems) {
         if (item && item.id && !mergedFollowUpMap.has(item.id)) {
+          const hiddenAt = Number(localHiddenMap[item.id]) || 0;
+          const itemCreatedAt = Number(item.createdAt) || 0;
+          if (hiddenAt > 0 && (!itemCreatedAt || itemCreatedAt <= hiddenAt)) {
+            continue;
+          }
           const copy = { ...item };
           enrichItem(copy);
           mergedFollowUpMap.set(copy.id, copy);
@@ -268,6 +279,109 @@ function findOwningPage(node: BaseNode): PageNode | null {
     curr = curr.parent;
   }
   return null;
+}
+
+function notifyShort(message: string, timeoutMs: number = 1200): void {
+  const text = String(message || '').trim();
+  if (!text) return;
+  try {
+    figma['notify'](text, { timeout: timeoutMs });
+  } catch (_e) {}
+}
+
+function isNodeChainVisible(node: BaseNode | null): boolean {
+  let curr: BaseNode | null = node;
+  while (curr && curr.type !== 'PAGE' && curr.type !== 'DOCUMENT') {
+    if ('visible' in curr && (curr as any).visible === false) {
+      return false;
+    }
+    curr = curr.parent;
+  }
+  return true;
+}
+
+function trySelectNearestAncestor(startNode: BaseNode | null): SceneNode | null {
+  let curr: BaseNode | null = startNode;
+  while (curr && curr.type !== 'PAGE' && curr.type !== 'DOCUMENT') {
+    if ('visible' in curr) {
+      try {
+        figma.currentPage.selection = [curr as SceneNode];
+        return curr as SceneNode;
+      } catch (_selErr) {}
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
+
+async function resolveVisibleNodeCandidate(
+  rawId: string
+): Promise<{ node: SceneNode; visible: boolean } | null> {
+  if (!rawId) return null;
+  try {
+    const node = await figma.getNodeByIdAsync(rawId);
+    if (!node || (node as any).removed || !('visible' in node)) return null;
+    return { node: node as SceneNode, visible: isNodeChainVisible(node) };
+  } catch (_e) {
+    return null;
+  }
+}
+
+async function locateCanvasNodeSafe(primaryId: string, fallbackIds: string[] = []): Promise<void> {
+  const uniqueIds: string[] = [];
+  for (const id of [primaryId, ...fallbackIds]) {
+    const clean = String(id || '').trim();
+    if (clean && uniqueIds.indexOf(clean) === -1) uniqueIds.push(clean);
+  }
+  if (uniqueIds.length === 0) return;
+
+  let chosen: { node: SceneNode; visible: boolean } | null = null;
+  let usedFallback = false;
+
+  const primary = await resolveVisibleNodeCandidate(uniqueIds[0]);
+  if (primary && primary.visible) {
+    chosen = primary;
+  } else {
+    for (let i = 1; i < uniqueIds.length; i++) {
+      const fb = await resolveVisibleNodeCandidate(uniqueIds[i]);
+      if (fb && fb.visible) {
+        chosen = fb;
+        usedFallback = true;
+        break;
+      }
+    }
+    if (!chosen && primary) {
+      let curr: BaseNode | null = primary.node.parent;
+      while (curr && curr.type !== 'PAGE' && curr.type !== 'DOCUMENT') {
+        if ('visible' in curr && isNodeChainVisible(curr)) {
+          chosen = { node: curr as SceneNode, visible: true };
+          usedFallback = true;
+          break;
+        }
+        curr = curr.parent;
+      }
+    }
+  }
+
+  if (!chosen) {
+    notifyShort('该图层在画布中已被删除');
+    return;
+  }
+
+  try {
+    const owningPage = findOwningPage(chosen.node);
+    if (owningPage && owningPage.id !== figma.currentPage.id) {
+      await figma.setCurrentPageAsync(owningPage);
+    }
+    const selectedNode = trySelectNearestAncestor(chosen.node);
+    const zoomTarget = selectedNode || chosen.node;
+    figma.viewport.scrollAndZoomIntoView([zoomTarget]);
+    if (usedFallback) {
+      notifyShort('原图层已隐藏或移除，已定位到所属区域');
+    }
+  } catch (_e) {
+    notifyShort('无法定位该图层，可能已被删除');
+  }
 }
 
 async function sendInitToDeveloperUI(toastMessage?: string) {
@@ -437,6 +551,10 @@ figma.ui.onmessage = async (msg: any) => {
       await saveChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId, doneMap);
       await saveChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId, qMap);
       await saveChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId, dMap);
+      if (typeof rec.prevHiddenMapJson === 'string') {
+        const hMap = JSON.parse(rec.prevHiddenMapJson);
+        await saveChannelMap(LOCAL_DEV_HIDDEN_STORAGE_KEY, syncChannelId, hMap);
+      }
     } catch (_e) {}
 
     const { state } = await loadDeveloperViewState();
@@ -507,26 +625,46 @@ figma.ui.onmessage = async (msg: any) => {
     return;
   }
 
+  if (msg.type === 'DELETE_DEV_FOLLOWUP_ITEM') {
+    const itemId = String(msg.itemId || '');
+    if (!itemId) return;
+
+    const syncChannelId = getSyncChannelId();
+    const localDoneMap = await loadChannelMap<boolean>(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+    const localQMap = await loadChannelMap<string>(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId);
+    const designerMap = await loadChannelMap<any>(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId);
+    const localHiddenMap = await loadChannelMap<number>(LOCAL_DEV_HIDDEN_STORAGE_KEY, syncChannelId);
+
+    const undoId = `DEV_UNDO_${Date.now()}`;
+    devUndoStack.push({
+      undoId,
+      prevDoneMapJson: JSON.stringify(localDoneMap),
+      prevQuestionMapJson: JSON.stringify(localQMap),
+      prevDesignerMapJson: JSON.stringify(designerMap),
+      prevHiddenMapJson: JSON.stringify(localHiddenMap),
+    });
+    if (devUndoStack.length > 15) devUndoStack.shift();
+
+    localHiddenMap[itemId] = Date.now();
+    await saveChannelMap(LOCAL_DEV_HIDDEN_STORAGE_KEY, syncChannelId, localHiddenMap);
+
+    const { state } = await loadDeveloperViewState();
+    figma.ui.postMessage({
+      type: 'DEV_STATE_UPDATED',
+      state,
+      syncChannelId,
+      toastMessage: '已删除此条跟进',
+      undoAction: { undoId },
+    });
+    return;
+  }
+
   if (msg.type === 'LOCATE_NODE') {
     const nodeId = String(msg.nodeId || '');
-    if (!nodeId) return;
-    try {
-      const node = await figma.getNodeByIdAsync(nodeId);
-      if (!node || (node as any).removed || !('visible' in node)) {
-        figma.notify('该图层在画布中已被删除');
-        return;
-      }
-      const owningPage = findOwningPage(node);
-      if (owningPage && owningPage.id !== figma.currentPage.id) {
-        await figma.setCurrentPageAsync(owningPage);
-      }
-      try {
-        figma.currentPage.selection = [node as SceneNode];
-      } catch (_selErr) {}
-      figma.viewport.scrollAndZoomIntoView([node as SceneNode]);
-    } catch (_e) {
-      figma.notify('无法定位该图层，可能已被删除');
-    }
+    const fallbackNodeIds = Array.isArray(msg.fallbackNodeIds)
+      ? msg.fallbackNodeIds.map((id: any) => String(id || '')).filter(Boolean)
+      : [];
+    await locateCanvasNodeSafe(nodeId, fallbackNodeIds);
     return;
   }
 
@@ -551,7 +689,7 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === 'NOTIFY_MSG') {
     if (msg.message) {
-      figma.notify(String(msg.message));
+      notifyShort(String(msg.message));
     }
     return;
   }

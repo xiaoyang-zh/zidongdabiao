@@ -60,6 +60,7 @@
   var MINI_HEIGHT = 40;
   var LOCAL_DEV_DONE_STORAGE_KEY = "ios27_dev_local_done_map_v200";
   var LOCAL_DEV_QUESTION_STORAGE_KEY = "ios27_dev_local_question_map_v200";
+  var LOCAL_DEV_HIDDEN_STORAGE_KEY = "ios27_dev_local_hidden_map_v200";
   var LOCAL_DESIGNER_SYNC_STORAGE_KEY = "ios27_dev_local_designer_sync_v200";
   var LOCAL_DESIGNER_FEED_STORAGE_KEY = "ios27_dev_local_designer_feed_v200";
   figma.showUI(__html__, {
@@ -153,6 +154,10 @@
       LOCAL_DEV_QUESTION_STORAGE_KEY,
       syncChannelId
     );
+    const localHiddenMap = await loadChannelMap(
+      LOCAL_DEV_HIDDEN_STORAGE_KEY,
+      syncChannelId
+    );
     const designerSyncMap = await loadChannelMap(
       LOCAL_DESIGNER_SYNC_STORAGE_KEY,
       syncChannelId
@@ -232,6 +237,11 @@
       if (Array.isArray(parsed.followUpItems)) {
         for (const item of parsed.followUpItems) {
           if (item && item.id && !mergedFollowUpMap.has(item.id)) {
+            const hiddenAt = Number(localHiddenMap[item.id]) || 0;
+            const itemCreatedAt = Number(item.createdAt) || 0;
+            if (hiddenAt > 0 && (!itemCreatedAt || itemCreatedAt <= hiddenAt)) {
+              continue;
+            }
             const copy = __spreadValues({}, item);
             enrichItem(copy);
             mergedFollowUpMap.set(copy.id, copy);
@@ -264,6 +274,100 @@
       curr = curr.parent;
     }
     return null;
+  }
+  function notifyShort(message, timeoutMs = 1200) {
+    const text = String(message || "").trim();
+    if (!text) return;
+    try {
+      figma["notify"](text, { timeout: timeoutMs });
+    } catch (_e) {
+    }
+  }
+  function isNodeChainVisible(node) {
+    let curr = node;
+    while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT") {
+      if ("visible" in curr && curr.visible === false) {
+        return false;
+      }
+      curr = curr.parent;
+    }
+    return true;
+  }
+  function trySelectNearestAncestor(startNode) {
+    let curr = startNode;
+    while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT") {
+      if ("visible" in curr) {
+        try {
+          figma.currentPage.selection = [curr];
+          return curr;
+        } catch (_selErr) {
+        }
+      }
+      curr = curr.parent;
+    }
+    return null;
+  }
+  async function resolveVisibleNodeCandidate(rawId) {
+    if (!rawId) return null;
+    try {
+      const node = await figma.getNodeByIdAsync(rawId);
+      if (!node || node.removed || !("visible" in node)) return null;
+      return { node, visible: isNodeChainVisible(node) };
+    } catch (_e) {
+      return null;
+    }
+  }
+  async function locateCanvasNodeSafe(primaryId, fallbackIds = []) {
+    const uniqueIds = [];
+    for (const id of [primaryId, ...fallbackIds]) {
+      const clean = String(id || "").trim();
+      if (clean && uniqueIds.indexOf(clean) === -1) uniqueIds.push(clean);
+    }
+    if (uniqueIds.length === 0) return;
+    let chosen = null;
+    let usedFallback = false;
+    const primary = await resolveVisibleNodeCandidate(uniqueIds[0]);
+    if (primary && primary.visible) {
+      chosen = primary;
+    } else {
+      for (let i = 1; i < uniqueIds.length; i++) {
+        const fb = await resolveVisibleNodeCandidate(uniqueIds[i]);
+        if (fb && fb.visible) {
+          chosen = fb;
+          usedFallback = true;
+          break;
+        }
+      }
+      if (!chosen && primary) {
+        let curr = primary.node.parent;
+        while (curr && curr.type !== "PAGE" && curr.type !== "DOCUMENT") {
+          if ("visible" in curr && isNodeChainVisible(curr)) {
+            chosen = { node: curr, visible: true };
+            usedFallback = true;
+            break;
+          }
+          curr = curr.parent;
+        }
+      }
+    }
+    if (!chosen) {
+      notifyShort("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
+      return;
+    }
+    try {
+      const owningPage = findOwningPage(chosen.node);
+      if (owningPage && owningPage.id !== figma.currentPage.id) {
+        await figma.setCurrentPageAsync(owningPage);
+      }
+      const selectedNode = trySelectNearestAncestor(chosen.node);
+      const zoomTarget = selectedNode || chosen.node;
+      figma.viewport.scrollAndZoomIntoView([zoomTarget]);
+      if (usedFallback) {
+        notifyShort("\u539F\u56FE\u5C42\u5DF2\u9690\u85CF\u6216\u79FB\u9664\uFF0C\u5DF2\u5B9A\u4F4D\u5230\u6240\u5C5E\u533A\u57DF");
+      }
+    } catch (_e) {
+      notifyShort("\u65E0\u6CD5\u5B9A\u4F4D\u8BE5\u56FE\u5C42\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664");
+    }
   }
   async function sendInitToDeveloperUI(toastMessage) {
     const { state, syncChannelId } = await loadDeveloperViewState();
@@ -407,6 +511,10 @@
         await saveChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId, doneMap);
         await saveChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId, qMap);
         await saveChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId, dMap);
+        if (typeof rec.prevHiddenMapJson === "string") {
+          const hMap = JSON.parse(rec.prevHiddenMapJson);
+          await saveChannelMap(LOCAL_DEV_HIDDEN_STORAGE_KEY, syncChannelId, hMap);
+        }
       } catch (_e) {
       }
       const { state } = await loadDeveloperViewState();
@@ -466,27 +574,39 @@
       });
       return;
     }
+    if (msg.type === "DELETE_DEV_FOLLOWUP_ITEM") {
+      const itemId = String(msg.itemId || "");
+      if (!itemId) return;
+      const syncChannelId = getSyncChannelId();
+      const localDoneMap = await loadChannelMap(LOCAL_DEV_DONE_STORAGE_KEY, syncChannelId);
+      const localQMap = await loadChannelMap(LOCAL_DEV_QUESTION_STORAGE_KEY, syncChannelId);
+      const designerMap = await loadChannelMap(LOCAL_DESIGNER_SYNC_STORAGE_KEY, syncChannelId);
+      const localHiddenMap = await loadChannelMap(LOCAL_DEV_HIDDEN_STORAGE_KEY, syncChannelId);
+      const undoId = `DEV_UNDO_${Date.now()}`;
+      devUndoStack.push({
+        undoId,
+        prevDoneMapJson: JSON.stringify(localDoneMap),
+        prevQuestionMapJson: JSON.stringify(localQMap),
+        prevDesignerMapJson: JSON.stringify(designerMap),
+        prevHiddenMapJson: JSON.stringify(localHiddenMap)
+      });
+      if (devUndoStack.length > 15) devUndoStack.shift();
+      localHiddenMap[itemId] = Date.now();
+      await saveChannelMap(LOCAL_DEV_HIDDEN_STORAGE_KEY, syncChannelId, localHiddenMap);
+      const { state } = await loadDeveloperViewState();
+      figma.ui.postMessage({
+        type: "DEV_STATE_UPDATED",
+        state,
+        syncChannelId,
+        toastMessage: "\u5DF2\u5220\u9664\u6B64\u6761\u8DDF\u8FDB",
+        undoAction: { undoId }
+      });
+      return;
+    }
     if (msg.type === "LOCATE_NODE") {
       const nodeId = String(msg.nodeId || "");
-      if (!nodeId) return;
-      try {
-        const node = await figma.getNodeByIdAsync(nodeId);
-        if (!node || node.removed || !("visible" in node)) {
-          figma.notify("\u8BE5\u56FE\u5C42\u5728\u753B\u5E03\u4E2D\u5DF2\u88AB\u5220\u9664");
-          return;
-        }
-        const owningPage = findOwningPage(node);
-        if (owningPage && owningPage.id !== figma.currentPage.id) {
-          await figma.setCurrentPageAsync(owningPage);
-        }
-        try {
-          figma.currentPage.selection = [node];
-        } catch (_selErr) {
-        }
-        figma.viewport.scrollAndZoomIntoView([node]);
-      } catch (_e) {
-        figma.notify("\u65E0\u6CD5\u5B9A\u4F4D\u8BE5\u56FE\u5C42\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664");
-      }
+      const fallbackNodeIds = Array.isArray(msg.fallbackNodeIds) ? msg.fallbackNodeIds.map((id) => String(id || "")).filter(Boolean) : [];
+      await locateCanvasNodeSafe(nodeId, fallbackNodeIds);
       return;
     }
     if (msg.type === "SET_MINI_MODE") {
@@ -508,7 +628,7 @@
     }
     if (msg.type === "NOTIFY_MSG") {
       if (msg.message) {
-        figma.notify(String(msg.message));
+        notifyShort(String(msg.message));
       }
       return;
     }
