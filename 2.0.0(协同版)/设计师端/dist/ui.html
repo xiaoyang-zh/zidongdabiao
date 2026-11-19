@@ -4946,7 +4946,6 @@
         btnDelete.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
         btnDelete.onclick = (e) => {
           e.stopPropagation();
-          if (editingFollowUpId === item.id) editingFollowUpId = '';
           if (activeRejectRowId === item.id) activeRejectRowId = '';
           appState.followUpItems = (appState.followUpItems || []).filter(i => i.id !== item.id);
           updateUI();
